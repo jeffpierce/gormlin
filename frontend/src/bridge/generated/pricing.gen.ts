@@ -16,6 +16,11 @@ export interface PricingOffPeakWindow {
   readonly weekend_off_peak_all_day: boolean;
 }
 
+export interface PricingPeakHours {
+  readonly start_minute_utc: number;
+  readonly end_minute_utc: number;
+}
+
 export interface PricingRate {
   readonly vendor_id: string;
   readonly vendor_model_id?: string;
@@ -32,6 +37,7 @@ export interface PricingRate {
   readonly currency: string;
   readonly price_per_million_tokens?: string;
   readonly available: boolean;
+  readonly weekday_peak_hours?: readonly PricingPeakHours[];
   readonly unpriced_reason?: string;
   readonly source_locator: string;
   readonly rate_source?: string;
@@ -69,6 +75,12 @@ export interface PricingRefreshRequest {
   readonly vendor_id: PricingVendor;
 }
 
+export interface PricingRule {
+  readonly name: string;
+  readonly text: string;
+  readonly source_url: string;
+}
+
 export interface PricingSnapshot {
   readonly snapshot_id: string;
   readonly vendor_id: string;
@@ -79,6 +91,7 @@ export interface PricingSnapshot {
   readonly parser_version: string;
   readonly calculation_version: string;
   readonly currency: string;
+  readonly rules?: readonly PricingRule[];
   readonly rates: readonly PricingRate[];
 }
 
@@ -92,6 +105,7 @@ export interface PricingSnapshotMetadata {
   readonly parser_version: string;
   readonly calculation_version: string;
   readonly currency: string;
+  readonly rules?: readonly PricingRule[];
 }
 
 export interface PricingSnapshotMetadataPage {
@@ -121,4 +135,4 @@ export interface PricingStatusReply {
   readonly refresh_policy?: PricingRefreshPolicy;
 }
 
-export type PricingVendor = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'fireworks';
+export type PricingVendor = 'openai' | 'anthropic' | 'gemini' | 'ollama' | 'fireworks' | 'deepseek' | 'mistral' | 'xai' | 'groq' | 'together';

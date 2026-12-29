@@ -6,7 +6,7 @@ import type { CompatPriceSource } from '../bridge/generated/providers.gen';
  * runs on this computer: a host anywhere else is offered its own price list,
  * where Gormlin reads one, or a price the person types, where 0 says it is
  * free. No price is offered, and is the starting choice, only for a host on
- * this computer. A host whose published price page Gormlin tracks (Fireworks) is offered that page
+ * this computer. A host whose published price page Gormlin tracks is offered that page
  * first. The host applies the same rule when it saves.
  */
 

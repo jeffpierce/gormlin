@@ -14,8 +14,10 @@ export interface PricingClient {
   recalculatePricing(estimate_id: string, snapshot_id: string): Promise<PricingEstimate>;
 }
 
-export const pricingVendorName = (vendor: string): string =>
-  vendor === 'openai' ? 'OpenAI' : vendor === 'anthropic' ? 'Anthropic' : vendor === 'ollama' ? 'Ollama' : vendor === 'fireworks' ? 'Fireworks' : 'Gemini';
+const VENDOR_NAMES: Readonly<Record<PricingVendor, string>> = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', ollama: 'Ollama',
+  fireworks: 'Fireworks', deepseek: 'DeepSeek', mistral: 'Mistral', xai: 'xAI', groq: 'Groq', together: 'Together AI' };
+
+export const pricingVendorName = (vendor: PricingVendor): string => VENDOR_NAMES[vendor];
 
 const read = (request: Request, action: string, fields: Record<string, unknown> = {}): Promise<unknown> =>
   request('query', SchemaPricingRead, { action, ...fields }, [SchemaPricingRead], 15_000);

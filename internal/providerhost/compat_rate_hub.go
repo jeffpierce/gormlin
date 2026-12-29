@@ -72,7 +72,7 @@ func (h *CompatRateHub) hand(accountID string, publication compatPublication) {
 // publishPublished names the published source that prices the account. Its
 // settings alone state it, so no listing is needed.
 func (h *CompatRateHub) publishPublished(accountID string, settings providerconfig.CompatSettings) string {
-	vendor := compatdialect.PublishedPriceVendor(settings.HostKind)
+	vendor := compatdialect.PublishedPriceVendor(settings.HostKind, settings.BaseURL)
 	h.hand(accountID, compatPublication{source: seam.CompatRateSourcePublished, vendor: vendor})
 	return vendor
 }

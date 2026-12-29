@@ -7,7 +7,7 @@
 import type { CompatConnect, CompatHostKind, CompatPriceSource } from './generated/providers.gen';
 export type { CompatConnect, CompatHostKind, CompatPriceSource };
 export const COMPAT_HOST_KINDS: readonly CompatHostKind[] = ['openrouter', 'fireworks', 'custom'];
-export const COMPAT_PRICE_SOURCES: readonly CompatPriceSource[] = ['listing', 'operator', 'unpriced'];
+export const COMPAT_PRICE_SOURCES: readonly CompatPriceSource[] = ['listing', 'operator', 'unpriced', 'published'];
 export const COMPAT_ROUTE_TYPE_ID = 'RT-OPENAI-COMPAT-HTTP' as const;
 
 const loopbackHost = (host: string): boolean => host === 'localhost' || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host);

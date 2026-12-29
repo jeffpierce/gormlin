@@ -34,6 +34,9 @@ func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnaps
 			return nil, reason
 		}
 	}
+	if request.VendorID == seam.PricingSourceDeepSeek {
+		period = periodOffPeak // what more a peak hour costs is said, not counted (peakReason)
+	}
 	var found *seam.PricingRate
 	count := 0
 	counted := map[string]bool{}

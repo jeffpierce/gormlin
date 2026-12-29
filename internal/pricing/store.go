@@ -66,18 +66,20 @@ func (s *Store) source(vendor string) (string, bool) {
 	case "fireworks":
 		return fireworksSourceURL, true
 	default:
-		return "", false
+		host, ok := hostPages[vendor]
+		return host.url, ok
 	}
 }
 
 // pricingVendors are the published sources Status reports and the host
 // refreshes, in display order.
-var pricingVendors = []string{"openai", "anthropic", "gemini", "ollama", "fireworks"}
+var pricingVendors = []string{"openai", "anthropic", "gemini", "ollama", "fireworks",
+	seam.PricingSourceDeepSeek, seam.PricingSourceMistral, seam.PricingSourceXAI, seam.PricingSourceGroq, seam.PricingSourceTogether}
 
-// sourceMediaType is what each source document is: Fireworks publishes its
-// prices as markdown; every other source is an HTML page.
+// sourceMediaType is what each source document is: the OpenAI-compatible
+// hosts publish their prices as markdown; every other source is an HTML page.
 func sourceMediaType(vendor string) string {
-	if vendor == "fireworks" {
+	if publishedHostVendor(vendor) {
 		return "text/markdown"
 	}
 	return "text/html"

@@ -9,7 +9,7 @@ import { pricingVendorName } from './pricingClient';
 import { mergeSnapshotRows, type SnapshotHistoryRead } from './pricingHistoryState';
 import './pricing.css';
 
-const vendors: readonly PricingVendor[] = ['openai', 'anthropic', 'gemini', 'ollama', 'fireworks'];
+const vendors: readonly PricingVendor[] = ['openai', 'anthropic', 'gemini', 'ollama', 'fireworks', 'deepseek', 'mistral', 'xai', 'groq', 'together'];
 
 function duration(seconds: number): string {
   if (seconds % 86400 === 0) return `${seconds / 86400} days`;
@@ -230,7 +230,7 @@ export function PricingPanel({ client }: { readonly client: HostClient }): React
             key={vendor}
             vendor={vendor}
             status={status?.find((row) => row.vendor_id === vendor)}
-            lastGoodSnapshotId={snapshots[vendor]?.[0]?.snapshot_id}
+            lastGood={snapshots[vendor]?.[0]}
             busy={busy !== ''}
             onRefresh={(value) => void refresh(value)}
           />

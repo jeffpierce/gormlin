@@ -17,6 +17,12 @@ const (
 	// Fireworks accounts are OpenAI-compatible accounts; one whose price
 	// source is the published page is priced from this source.
 	PricingSourceFireworks = "fireworks"
+	// The other OpenAI-compatible hosts with a published price page.
+	PricingSourceDeepSeek = "deepseek"
+	PricingSourceMistral  = "mistral"
+	PricingSourceXAI      = "xai"
+	PricingSourceGroq     = "groq"
+	PricingSourceTogether = "together"
 )
 
 // PricingSourceVendorID maps exact provider vendor identity to one supported
@@ -33,8 +39,8 @@ func PricingSourceVendorID(providerVendorID string) (string, bool) {
 		return PricingSourceOpenAICompat, true
 	case ProviderVendorOllama, PricingSourceOllama:
 		return PricingSourceOllama, true
-	case PricingSourceFireworks:
-		return PricingSourceFireworks, true
+	case PricingSourceFireworks, PricingSourceDeepSeek, PricingSourceMistral, PricingSourceXAI, PricingSourceGroq, PricingSourceTogether:
+		return providerVendorID, true
 	default:
 		return "", false
 	}

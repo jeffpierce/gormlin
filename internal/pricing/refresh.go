@@ -21,7 +21,10 @@ func (s *Store) refresh(ctx context.Context, vendor string) (seam.PricingRefresh
 	if err != nil {
 		return s.recordFailure(ctx, vendor, source, observed, observationID, "fetch_failed", err.Error(), "", nil)
 	}
-	supplement := s.fetchSupplement(ctx, vendor)
+	supplement, err := s.fetchSupplement(ctx, vendor, body)
+	if err != nil {
+		return s.recordFailure(ctx, vendor, source, observed, observationID, "fetch_failed", err.Error(), hash, nil)
+	}
 	page, err := parseSource(ctx, vendor, body, supplement, s.inventory)
 	if err != nil {
 		attrs := append([]any{"module", "pricing", "operation_id", string(observationID), "vendor_id", vendor,
@@ -36,7 +39,7 @@ func (s *Store) refresh(ctx context.Context, vendor string) (seam.PricingRefresh
 	snapshot := seam.PricingSnapshot{SnapshotID: seam.NewOpaqueID(), VendorID: vendor,
 		SourceURL: source, ContentSHA256: hash, ObservedAt: observed, EffectiveDate: page.effectiveDate,
 		ParserVersion: parserVersion, CalculationVersion: seam.PricingCalculationV1,
-		Currency: page.currency, Rates: make([]seam.PricingRate, 0, len(page.rates))}
+		Currency: page.currency, Rules: page.rules, Rates: make([]seam.PricingRate, 0, len(page.rates))}
 	for _, item := range page.rates {
 		snapshot.Rates = append(snapshot.Rates, item.rate)
 	}

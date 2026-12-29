@@ -137,6 +137,7 @@ export function formatPrice(price: PickerPrice | undefined): string {
   // Prices the host lists with a condition Gormlin cannot check, and a price per request beside the tokens.
   if (price.not_applied?.input) return 'price varies';
   if (price.not_applied?.request) return `$${price.input_per_million} in / $${price.output_per_million} out per 1M, and a price per request`;
+  if (price.not_applied?.peak) return `at least $${price.input_per_million} in / $${price.output_per_million} out per 1M at this hour`;
   // A route on this computer charges nothing (the host prices its models at zero).
   if (Number(price.input_per_million) === 0 && Number(price.output_per_million) === 0) return 'Free';
   return `$${price.input_per_million} in / $${price.output_per_million} out per 1M`;

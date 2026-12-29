@@ -5,6 +5,9 @@ const RUNNING = 'request_running';
 /** Code to words. An empty text belongs to a code that only follows from another one. */
 const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^(input|output|cache_\w+)_usage_unobserved$|^input_cache_breakdown_unobserved$/, ''],
+  [/^peak_hour_not_counted$/, 'at this hour DeepSeek charges double, except on Chinese holidays'],
+  [/^peak_change_not_counted$/, 'the request ran across a change of DeepSeek’s price, and its page does not say which time counts'],
+  [/^reasoning_tokens_unobserved$/, 'the provider did not report the reasoning, which it bills as output'],
   [/price_depends_on_time$/, 'the price depends on the time of day'],
   [/price_condition_unknown$/, 'the price has a condition Gormlin does not know'],
   [/price_unreadable$/, 'a price in the provider’s list could not be read'],

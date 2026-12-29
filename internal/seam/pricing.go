@@ -61,6 +61,9 @@ type PricingRate struct {
 	Currency              string                `json:"currency"`
 	PricePerMillion       *string               `json:"price_per_million_tokens,omitempty"`
 	Available             bool                  `json:"available"`
+	// WeekdayPeakHours are the hours, Monday to Friday, in which the source
+	// charges its peak price, on both the peak and the off_peak row.
+	WeekdayPeakHours []PricingPeakHours `json:"weekday_peak_hours,omitempty"`
 	// UnpricedReason is set on a row that is not Available because its price
 	// cannot be worked out for a request (PriceDependsOnTime and the others).
 	UnpricedReason string `json:"unpriced_reason,omitempty"`
@@ -82,6 +85,24 @@ type PricingOffPeakWindow struct {
 	WeekendOffPeakAllDay      bool `json:"weekend_off_peak_all_day"`
 }
 
+// PricingPeakHours is one published span of peak hours, [start, end).
+type PricingPeakHours struct {
+	StartMinuteUTC int `json:"start_minute_utc"`
+	EndMinuteUTC   int `json:"end_minute_utc"`
+}
+
+// PricingRule is a sentence of the vendor's own that prices rest on besides its
+// price table. It is read again with every refresh; without it the costs that
+// need it are not known.
+type PricingRule struct {
+	Name      string `json:"name"`
+	Text      string `json:"text"`
+	SourceURL string `json:"source_url"`
+}
+
+// PricingRuleNoCacheCount: a reply without a count of cached input had none.
+const PricingRuleNoCacheCount = "no_cached_count_means_none"
+
 type PricingSnapshot struct {
 	SnapshotID         OpaqueID      `json:"snapshot_id"`
 	VendorID           string        `json:"vendor_id"`
@@ -92,6 +113,7 @@ type PricingSnapshot struct {
 	ParserVersion      string        `json:"parser_version"`
 	CalculationVersion string        `json:"calculation_version"`
 	Currency           string        `json:"currency"`
+	Rules              []PricingRule `json:"rules,omitempty"`
 	Rates              []PricingRate `json:"rates"`
 }
 
@@ -131,6 +153,7 @@ type PricingEstimateRequest struct {
 	ServiceTierBasis        string        `json:"service_tier_basis,omitempty"`
 	IntendedClass           string        `json:"intended_class,omitempty"`
 	AttemptedAt             *time.Time    `json:"attempted_at,omitempty"`
+	EndedAt                 *time.Time    `json:"ended_at,omitempty"`
 	Kind                    string        `json:"kind"`
 	Counters                UsageCounters `json:"counters"`
 	CacheWrite5mTokens      *int64        `json:"cache_write_5m_tokens,omitempty"`

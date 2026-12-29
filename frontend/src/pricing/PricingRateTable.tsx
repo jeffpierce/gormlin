@@ -6,13 +6,17 @@ const RATE_PAGE_SIZE = 50;
 const clockText = (minute: number): string => `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')} UTC`;
 
 function ratePeriod(rate: PricingSnapshot['rates'][number]): string {
+  if (rate.weekday_peak_hours?.length) {
+    const hours = rate.weekday_peak_hours.map((span) => `${clockText(span.start_minute_utc)}-${clockText(span.end_minute_utc)}`).join(' and ');
+    return `${rate.rate_period === 'peak' ? 'peak: weekdays' : 'off-peak: all but weekdays'} ${hours}, not counting Chinese public holidays`;
+  }
   if (rate.rate_period !== 'off_peak' || !rate.off_peak_window) return shown(rate.rate_period?.replace(/_/g, '-'));
   const window = rate.off_peak_window;
   return `off-peak · weekdays outside ${clockText(window.weekday_peak_start_minute_utc)}–${clockText(window.weekday_peak_end_minute_utc)}; weekends all day`;
 }
 
 function categoryLabel(vendor: string, category: string): string {
-  return (vendor === 'ollama' || vendor === 'fireworks') && category === 'cache_read' ? 'Cached input' : category;
+  return !['openai', 'anthropic', 'gemini'].includes(vendor) && category === 'cache_read' ? 'Cached input' : category;
 }
 
 export function PricingRateTable({ snapshot }: { readonly snapshot: PricingSnapshot }): ReactElement {

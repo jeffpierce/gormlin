@@ -55,7 +55,7 @@ func (s *Store) SnapshotMetadata(ctx context.Context, query seam.PricingSnapshot
 		items = append(items, seam.PricingSnapshotMetadata{SnapshotID: snapshot.SnapshotID, VendorID: snapshot.VendorID,
 			SourceURL: snapshot.SourceURL, ContentSHA256: snapshot.ContentSHA256, ObservedAt: snapshot.ObservedAt,
 			EffectiveDate: snapshot.EffectiveDate, ParserVersion: snapshot.ParserVersion,
-			CalculationVersion: snapshot.CalculationVersion, Currency: snapshot.Currency})
+			CalculationVersion: snapshot.CalculationVersion, Currency: snapshot.Currency, Rules: snapshot.Rules})
 		if len(items) > limit {
 			break
 		}

@@ -20,11 +20,18 @@ type parsedPage struct {
 	identityMapping         identityMapping
 	bands                   openAIBandReport
 	ollama                  ollamaParseReport
+	rules                   []seam.PricingRule
 }
 
 func parseSource(ctx context.Context, vendor string, body []byte, supplement *pageSupplement, inventory seam.PricingModelInventory) (parsedPage, error) {
-	if vendor == "fireworks" {
-		page, err := parseFireworksMarkdown(body, time.Now())
+	if publishedHostVendor(vendor) {
+		var page parsedPage
+		var err error
+		if vendor == seam.PricingSourceFireworks {
+			page, err = parseFireworksMarkdown(body, time.Now())
+		} else {
+			page, err = parseHostPage(vendor, body, supplement.linked, time.Now())
+		}
 		if err != nil {
 			return parsedPage{}, err
 		}

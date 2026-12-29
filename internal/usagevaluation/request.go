@@ -86,6 +86,7 @@ func (e *Evaluator) requestFor(view seam.UsageAttemptView) (seam.PricingEstimate
 		at := attemptedAt.UTC()
 		request.AttemptedAt = &at
 	}
+	request.EndedAt = view.FinishedAt
 	selected := view.Attribution.SelectedBinding
 	request.RouteTypeID, request.RouteGeneration, request.ExecutionMode = selected.RouteTypeID, selected.RouteGeneration, selected.ExecutionMode
 	if route := view.Attribution.SelectedRouteModel; route != nil {

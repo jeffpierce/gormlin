@@ -7,7 +7,7 @@ import { defaultPriceSource, followPlace, priceProblem, type CompatPricePlace, t
  * The add form's values and how an edit changes them. Pure, so the form's
  * tests drive the same transitions the form does. Where the host is comes from
  * the typed URL (the host's own rule, mirrored); whether Gormlin reads the
- * host's price list comes from the host's preset for the kind.
+ * host's price list or its published page comes from the host's presets.
  */
 
 export interface CompatFormValues extends CompatPriceValues {
@@ -44,7 +44,13 @@ export function compatFormProblems(values: CompatFormValues, place: CompatPriceP
 export function compatFormPlace(kind: CompatHostKind, baseURL: string, presets: readonly CompatPreset[] | null): CompatPricePlace {
   const preset = presets?.find((p) => p.kind === kind);
   return { onThisComputer: compatHostOnThisComputer(baseURL.trim()),
-    readsPriceList: preset?.reads_price_list ?? false, publishedPrices: preset?.published_prices ?? false };
+    readsPriceList: preset?.reads_price_list ?? false,
+    publishedPrices: (preset?.published_prices || preset?.published_price_hosts?.includes(httpsHost(baseURL))) ?? false };
+}
+
+/** The https address a URL names, without its default port; empty for any other URL. */
+function httpsHost(baseURL: string): string {
+  try { const url = new URL(baseURL.trim()); return url.protocol === 'https:' ? url.host : ''; } catch { return ''; }
 }
 
 /** A preset's starting values: its name and URL, and the starting price for where that URL is. */

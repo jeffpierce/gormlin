@@ -17,6 +17,9 @@ func (s *Store) Quote(ctx context.Context, request seam.PricingEstimateRequest) 
 		return seam.PricingEstimate{}, err
 	}
 	request = s.resolveVendor(request)
+	if request.VendorID == seam.PricingSourceXAI && request.Counters.ReasoningTokens == nil {
+		request.Counters.ReasoningTokens = intPtr(0) // a quote's output is all of it, reasoning included
+	}
 	var snapshot *seam.PricingSnapshot
 	if request.PricingSnapshotID != "" {
 		named, err := s.Snapshot(ctx, request.PricingSnapshotID)

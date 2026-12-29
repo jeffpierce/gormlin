@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { PricingStatus, PricingVendor } from '../bridge/generated/pricing.gen';
+import type { PricingSnapshotMetadata, PricingStatus, PricingVendor } from '../bridge/generated/pricing.gen';
 import { pricingVendorName } from './pricingClient';
 
 const when = (value: string | undefined): string => value ? new Date(value).toLocaleString() : 'unavailable';
@@ -8,12 +8,12 @@ const shown = (value: string | undefined): string => value || 'unavailable';
 interface Props {
   readonly vendor: PricingVendor;
   readonly status?: PricingStatus;
-  readonly lastGoodSnapshotId?: string;
+  readonly lastGood?: PricingSnapshotMetadata;
   readonly busy: boolean;
   readonly onRefresh: (vendor: PricingVendor) => void;
 }
 
-export function PricingSourceCard({ vendor, status, lastGoodSnapshotId, busy, onRefresh }: Props): ReactElement {
+export function PricingSourceCard({ vendor, status, lastGood, busy, onRefresh }: Props): ReactElement {
   const name = pricingVendorName(vendor);
   return (
     <article>
@@ -26,7 +26,7 @@ export function PricingSourceCard({ vendor, status, lastGoodSnapshotId, busy, on
         <div><dt>Last observed</dt><dd>{when(status?.last_observed_at)}</dd></div>
         <div>
           <dt>Last successful snapshot</dt>
-          <dd>{when(status?.last_success_at)} · <code>{shown(lastGoodSnapshotId ?? status?.snapshot_id)}</code></dd>
+          <dd>{when(status?.last_success_at)} · <code>{shown(lastGood?.snapshot_id ?? status?.snapshot_id)}</code></dd>
         </div>
         <div>
           <dt>Last refresh failure</dt>
@@ -46,6 +46,12 @@ export function PricingSourceCard({ vendor, status, lastGoodSnapshotId, busy, on
               : 'unavailable'}
           </dd>
         </div>
+        {lastGood?.rules?.map((rule) => (
+          <div key={rule.name}>
+            <dt>Also relied on</dt>
+            <dd>"{rule.text}" <a href={rule.source_url} target="_blank" rel="noreferrer">{rule.source_url}</a></dd>
+          </div>
+        ))}
       </dl>
     </article>
   );

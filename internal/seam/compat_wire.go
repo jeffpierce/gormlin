@@ -22,7 +22,7 @@ const (
 	CompatPriceOperator CompatPriceSource = "operator"
 	CompatPriceUnpriced CompatPriceSource = "unpriced"
 	// CompatPricePublished prices the account from its host's published price
-	// page (Fireworks), tracked in pricing as its own source.
+	// page (compatdialect.PublishedPriceVendor), tracked in pricing as its own source.
 	CompatPricePublished CompatPriceSource = "published"
 )
 

@@ -1,5 +1,10 @@
 package compatdialect
 
+import (
+	"net/url"
+	"strings"
+)
+
 // Preset is data, not code: it prefills the registration form. No adapter or
 // host code branches on a preset name; it branches on the stored dialect.
 type Preset struct {
@@ -22,18 +27,45 @@ const (
 	PriceUnpriced = "unpriced"
 	// PricePublished prices an account from its host's published price page,
 	// a source pricing tracks like OpenAI's or Anthropic's
-	// (PublishedPriceVendor). Only a host kind with such a page may use it.
+	// (PublishedPriceVendor). Only a host with such a page may use it.
 	PricePublished = "published"
 )
 
-// PublishedPriceVendor is the pricing source of a host kind's published price
-// page, or "" when Gormlin reads none for it. Only Fireworks has one: its
-// model API states no prices, so its docs page is the only source.
-func PublishedPriceVendor(kind string) string {
+// publishedPriceHosts are the vendors' own API addresses and the pricing
+// source of each. A vendor's regional address is left out where it costs more
+// than the page's table says (us.api.grok.com, us-api.together.ai).
+var publishedPriceHosts = []struct{ host, vendor string }{
+	{"api.fireworks.ai", "fireworks"}, {"api.deepseek.com", "deepseek"}, {"api.mistral.ai", "mistral"},
+	{"api.x.ai", "xai"}, {"api.grok.com", "xai"}, {"api.groq.com", "groq"},
+	{"api.together.ai", "together"}, {"api.together.xyz", "together"},
+}
+
+// PublishedPriceVendor is the pricing source of a host's published price page,
+// or "" when Gormlin reads none for it: Fireworks by its preset, any host by
+// its address.
+func PublishedPriceVendor(kind, baseURL string) string {
 	if kind == KindFireworks {
 		return "fireworks"
 	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme != "https" || u.Port() != "" && u.Port() != "443" {
+		return ""
+	}
+	for _, known := range publishedPriceHosts {
+		if strings.EqualFold(u.Hostname(), known.host) {
+			return known.vendor
+		}
+	}
 	return ""
+}
+
+// PublishedPriceHosts are the addresses PublishedPriceVendor knows.
+func PublishedPriceHosts() []string {
+	hosts := make([]string, 0, len(publishedPriceHosts))
+	for _, known := range publishedPriceHosts {
+		hosts = append(hosts, known.host)
+	}
+	return hosts
 }
 
 // Presets returns the three first hosts. Only facts read on the vendor docs

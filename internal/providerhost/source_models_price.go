@@ -3,6 +3,7 @@ package providerhost
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/jeffpierce/gormlin/internal/provider/compatdialect"
 	"github.com/jeffpierce/gormlin/internal/providerconfig"
@@ -79,14 +80,14 @@ func (c *SourceModelsCommand) withCatalogRates(ctx context.Context, route Source
 		if out[i].ListedPrice != nil {
 			continue
 		}
-		in, outRate, cause := c.catalogRate(ctx, route, vendor, out[i].ID)
+		price, cause := c.catalogRate(ctx, route, vendor, out[i].ID)
 		if cause != "" {
 			missing++
 			c.log.Debug("source models catalog rate unavailable", "module", "providerhost", "account_id", route.AccountID,
 				"route_instance_id", route.RouteInstanceID, "model", out[i].ID, "cause", cause)
 			continue
 		}
-		out[i].ListedPrice = &seam.ModelListedPrice{InputPerMillion: in, OutputPerMillion: outRate}
+		out[i].ListedPrice = &price
 		priced++
 	}
 	c.log.Log(ctx, slog.LevelDebug, "source models catalog rates", "module", "providerhost", "account_id", route.AccountID,
@@ -94,7 +95,7 @@ func (c *SourceModelsCommand) withCatalogRates(ctx context.Context, route Source
 	return out
 }
 
-func (c *SourceModelsCommand) catalogRate(ctx context.Context, route SourceModelsAccountRoute, vendor, model string) (string, string, string) {
+func (c *SourceModelsCommand) catalogRate(ctx context.Context, route SourceModelsAccountRoute, vendor, model string) (seam.ModelListedPrice, string) {
 	zero, n := int64(0), catalogRateSample
 	// A vendor with peak and off-peak rates (Ollama) is quoted at the rate in effect now.
 	at := c.now()
@@ -104,26 +105,30 @@ func (c *SourceModelsCommand) catalogRate(ctx context.Context, route SourceModel
 		Counters: seam.UsageCounters{InputTokens: &n, OutputTokens: &n, CacheReadTokens: &zero, CacheWriteTokens: &zero,
 			CacheWrite5mTokens: &zero, CacheWrite1hTokens: &zero}, CacheWrite5mTokens: &zero, CacheWrite1hTokens: &zero, UsageCoverage: "complete"})
 	if err != nil {
-		return "", "", "pricing_quote_failed"
+		return seam.ModelListedPrice{}, "pricing_quote_failed"
 	}
-	in, out := "", ""
+	var price seam.ModelListedPrice
 	for _, comp := range quote.Components {
 		if comp.PricePerMillion == nil || *comp.PricePerMillion == "" {
 			continue
 		}
 		switch comp.Category {
 		case "input":
-			in = *comp.PricePerMillion
+			price.InputPerMillion = *comp.PricePerMillion
 		case "output":
-			out = *comp.PricePerMillion
+			price.OutputPerMillion = *comp.PricePerMillion
 		}
 	}
-	if in == "" || out == "" {
+	if price.InputPerMillion == "" || price.OutputPerMillion == "" {
 		cause := "pricing_rate_missing"
 		if len(quote.MissingCategories) > 0 {
 			cause += ":" + quote.MissingCategories[0]
 		}
-		return "", "", cause
+		return seam.ModelListedPrice{}, cause
 	}
-	return in, out, ""
+	// In DeepSeek's peak hours the quoted price is the least it charges.
+	if slices.Contains(quote.MissingCategories, seam.PricePeakHour) {
+		price.NotApplied = map[string]string{"peak": seam.PricePeakHour}
+	}
+	return price, ""
 }

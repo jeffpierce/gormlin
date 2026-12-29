@@ -17,6 +17,11 @@ const (
 	PricingVendorGemini    PricingVendor = "gemini"
 	PricingVendorOllama    PricingVendor = "ollama"
 	PricingVendorFireworks PricingVendor = "fireworks"
+	PricingVendorDeepSeek  PricingVendor = "deepseek"
+	PricingVendorMistral   PricingVendor = "mistral"
+	PricingVendorXAI       PricingVendor = "xai"
+	PricingVendorGroq      PricingVendor = "groq"
+	PricingVendorTogether  PricingVendor = "together"
 )
 
 // PricingReadAction selects what a gormlin.pricing.read.v1 query inspects.
@@ -52,7 +57,8 @@ type PricingRecalculateRequest struct {
 // ValidPricingVendor reports whether v is a tracked vendor.
 func ValidPricingVendor(v PricingVendor) bool {
 	switch v {
-	case PricingVendorOpenAI, PricingVendorAnthropic, PricingVendorGemini, PricingVendorOllama, PricingVendorFireworks:
+	case PricingVendorOpenAI, PricingVendorAnthropic, PricingVendorGemini, PricingVendorOllama, PricingVendorFireworks,
+		PricingVendorDeepSeek, PricingVendorMistral, PricingVendorXAI, PricingVendorGroq, PricingVendorTogether:
 		return true
 	}
 	return false

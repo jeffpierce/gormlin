@@ -176,6 +176,7 @@ export interface CompatPreset {
   readonly price_source: CompatPriceSource;
   readonly reads_price_list: boolean;
   readonly published_prices: boolean;
+  readonly published_price_hosts?: readonly string[];
 }
 
 export interface CompatPresetsReply {

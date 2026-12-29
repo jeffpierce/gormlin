@@ -223,7 +223,7 @@ type CompatRouteView struct {
 	OnThisComputer bool                   `json:"on_this_computer"`
 	ReadsPriceList bool                   `json:"reads_price_list"`
 	// PublishedPrices is whether Gormlin tracks this host's published price
-	// page (Fireworks): only then is the published price source offered.
+	// page, by its address: only then is the published price source offered.
 	PublishedPrices bool                `json:"published_prices"`
 	Dialect         []CompatDialectView `json:"dialect"`
 }

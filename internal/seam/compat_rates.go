@@ -17,6 +17,11 @@ const (
 	PriceReasoningDiffers  = "reasoning_price_differs"
 	PriceRequestNotCounted = "request_price_not_counted"
 	PriceImageDiffers      = "image_price_differs"
+	// DeepSeek: in peak hours the price is double except on Chinese public
+	// holidays, and its page does not say which time counts for a request that
+	// ran across a change.
+	PricePeakHour   = "peak_hour_not_counted"
+	PricePeakChange = "peak_change_not_counted"
 )
 
 // PriceStatedNotApplied says whether every missing category is a price the
@@ -24,7 +29,7 @@ const (
 func PriceStatedNotApplied(missing []string) bool {
 	for _, category := range missing {
 		stated := false
-		for _, reason := range []string{PriceDependsOnTime, PriceConditionUnknown, PriceUnreadable, PriceReasoningDiffers, PriceRequestNotCounted, PriceImageDiffers} {
+		for _, reason := range []string{PriceDependsOnTime, PriceConditionUnknown, PriceUnreadable, PriceReasoningDiffers, PriceRequestNotCounted, PriceImageDiffers, PricePeakHour, PricePeakChange} {
 			stated = stated || strings.HasSuffix(category, reason)
 		}
 		if !stated {
@@ -37,7 +42,7 @@ func PriceStatedNotApplied(missing []string) bool {
 // CompatRatePublisher receives an account's rates whenever its model listing
 // is read. Publishing an empty list means the account states no price.
 // PublishCompatSource says instead that the account's models are priced by a
-// published source pricing tracks (PricingSourceFireworks): its requests are
+// published source pricing tracks (PricingSourceFireworks and the others): its requests are
 // valued from that source's snapshot, every rate it publishes included. A
 // later PublishCompatRates for the account replaces this.
 type CompatRatePublisher interface {

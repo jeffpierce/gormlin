@@ -43,6 +43,8 @@ const (
 	fireworksSpecialized   = "Specialized Model Inference on Serverless"
 )
 
+var markdownSeparator = regexp.MustCompile(`^\s*\| :?-`)
+
 var fireworksModelLink = regexp.MustCompile(`^\[([^\]]+)\]\(https://app\.fireworks\.ai/models/fireworks/([a-z0-9][a-z0-9._-]*)\)$`)
 
 // fireworksVariants are the label suffixes that name a variant of a model.
@@ -50,7 +52,7 @@ var fireworksVariants = map[string]string{"(US)": "us", "Fast": "fast", "Flex": 
 
 var fireworksTierCategories = [3]string{"input", "cache_read", "output"}
 
-type fireworksTable struct {
+type markdownTable struct {
 	heading string
 	line    int // 1-based line of the header row
 	header  []string
@@ -79,7 +81,7 @@ func parseFireworksMarkdown(body []byte, now time.Time) (parsedPage, error) {
 		page.rates = append(page.rates, parsedRate{rate: rate, identityKey: key})
 		return nil
 	}
-	tables := fireworksTables(text)
+	tables := markdownTables(text)
 	if len(tables) == 0 {
 		return parsedPage{}, fmt.Errorf("fireworks_pricing_table_not_found")
 	}
@@ -105,11 +107,11 @@ func parseFireworksMarkdown(body []byte, now time.Time) (parsedPage, error) {
 	return page, nil
 }
 
-// fireworksTables splits the page into pipe tables, each with the nearest
-// heading above it. A header row is followed by a "| - |" separator row.
-func fireworksTables(text string) []fireworksTable {
+// markdownTables splits the page into pipe tables, each with the nearest
+// heading above it. A header row is followed by a "| - |" or "| :- |" separator row.
+func markdownTables(text string) []markdownTable {
 	lines := strings.Split(text, "\n")
-	var out []fireworksTable
+	var out []markdownTable
 	heading := ""
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
@@ -117,12 +119,12 @@ func fireworksTables(text string) []fireworksTable {
 			heading = strings.TrimSpace(strings.TrimLeft(line, "#"))
 			continue
 		}
-		if !strings.HasPrefix(line, "|") || i+1 >= len(lines) || !strings.HasPrefix(strings.TrimSpace(lines[i+1]), "| -") {
+		if !strings.HasPrefix(line, "|") || i+1 >= len(lines) || !markdownSeparator.MatchString(lines[i+1]) {
 			continue
 		}
-		table := fireworksTable{heading: heading, line: i + 1, header: fireworksCells(line)}
+		table := markdownTable{heading: heading, line: i + 1, header: dollarCells(line)}
 		for i += 2; i < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i]), "|"); i++ {
-			table.rows = append(table.rows, fireworksCells(lines[i]))
+			table.rows = append(table.rows, dollarCells(lines[i]))
 			table.lines = append(table.lines, i+1)
 		}
 		i-- // the loop's i++ lands on the first line after the table
@@ -131,7 +133,7 @@ func fireworksTables(text string) []fireworksTable {
 	return out
 }
 
-func fireworksCells(line string) []string {
+func dollarCells(line string) []string {
 	return markdownCells(strings.ReplaceAll(line, `\$`, "$"))
 }
 
@@ -144,7 +146,7 @@ func fireworksTierHeader(columns []string) bool {
 	return true
 }
 
-func fireworksTierTable(table fireworksTable, add fireworksAdd) error {
+func fireworksTierTable(table markdownTable, add fireworksAdd) error {
 	prefix := ""
 	if table.heading == fireworksSpecialized {
 		prefix = "specialized-"
@@ -260,7 +262,7 @@ func fireworksTriple(cell string) ([3]normalizedPrice, error) {
 	return out, nil
 }
 
-func fireworksSizeTable(table fireworksTable, add fireworksAdd) error {
+func fireworksSizeTable(table markdownTable, add fireworksAdd) error {
 	for r, row := range table.rows {
 		if len(row) != 2 || strings.HasPrefix(row[0], "[") {
 			return fmt.Errorf("fireworks_size_row_unrecognized_line_%d", table.lines[r])
@@ -285,7 +287,7 @@ var (
 	fireworksNamedEmbedding = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9.]*) ([0-9.]+[BM])$`)
 )
 
-func fireworksEmbeddingTable(table fireworksTable, add fireworksAdd) error {
+func fireworksEmbeddingTable(table markdownTable, add fireworksAdd) error {
 	zero := "0"
 	for r, row := range table.rows {
 		if len(row) != 2 {

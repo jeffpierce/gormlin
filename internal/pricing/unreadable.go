@@ -23,6 +23,9 @@ func sourceName(vendor string) string {
 	case "fireworks":
 		return "Fireworks"
 	}
+	if host, ok := hostPages[vendor]; ok {
+		return host.name
+	}
 	return vendor
 }
 

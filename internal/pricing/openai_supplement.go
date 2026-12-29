@@ -8,21 +8,24 @@ import (
 // pageSupplement is a second published document read in the same refresh as
 // the vendor's HTML page. For OpenAI it is the markdown rendition of the
 // pricing page, the only server-delivered copy of the long-context prices.
+// An OpenAI-compatible host's linked are the documents its page needs, by URL.
 type pageSupplement struct {
 	url, sha256, fetchCause string
 	body                    []byte
+	linked                  map[string]string
 }
 
-func (s *Store) fetchSupplement(ctx context.Context, vendor string) *pageSupplement {
+func (s *Store) fetchSupplement(ctx context.Context, vendor string, page []byte) (*pageSupplement, error) {
 	if vendor != "openai" {
-		return nil
+		linked, err := s.fetchLinked(ctx, vendor, page)
+		return &pageSupplement{linked: linked}, err
 	}
 	body, hash, err := fetchDocument(ctx, s.client, openAIMarkdownURL, "text/markdown")
 	out := &pageSupplement{url: openAIMarkdownURL, body: body, sha256: hash}
 	if err != nil {
 		out.fetchCause = err.Error()
 	}
-	return out
+	return out, nil
 }
 
 // bandAttrs extends the refresh receipt with how the context bands resolved.

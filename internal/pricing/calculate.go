@@ -49,6 +49,8 @@ func calculate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnapsh
 	}
 	if request.ModelObservationID != "" { /* exact tuple is checked against rows below */
 	}
+	request, open := hostUsage(request, snapshot)
+	result.missing = append(result.missing, open...)
 	plan := planBands(request, snapshot)
 	result.band, result.basis, result.bandInput = plan.band, plan.basis, plan.decidedFrom
 	result.missing = append(result.missing, plan.missing...)
@@ -104,7 +106,7 @@ func (c *calculated) addCounters(request seam.PricingEstimateRequest, snapshot *
 	noWrites := cacheWritesUnbilled(request.VendorID) ||
 		compat && request.Counters.CacheWriteTokens == nil && !compatStates(request, snapshot, "cache_write", c.partBand)
 	noneWritten := noWrites || request.Counters.CacheWriteTokens != nil && *request.Counters.CacheWriteTokens == 0
-	oneInputPrice := compat && noneWritten && request.Counters.CacheReadTokens == nil && compatOneInputPrice(request, snapshot, c.partBand)
+	oneInputPrice := (compat || publishedHostVendor(request.VendorID)) && noneWritten && request.Counters.CacheReadTokens == nil && compatOneInputPrice(request, snapshot, c.partBand)
 	if input != nil && *input > 0 {
 		cacheRead := request.Counters.CacheReadTokens
 		if cacheRead == nil && !oneInputPrice {
@@ -297,12 +299,13 @@ func checkedTokenSum(a, b int64) (int64, bool) {
 
 // cacheWritesUnbilled reports a published source whose prices have no
 // cache-write category, so a request's input splits into regular and
-// cache-read tokens without a cache-write count: Ollama, and Fireworks (each
+// cache-read tokens without a cache-write count: Ollama, and the
+// OpenAI-compatible hosts with a published page (Fireworks: each
 // tier cell on its page is input / cached input / output). An OpenAI-format
 // host reports no cache-write count, so requiring one left every Fireworks
 // request's input unpriced. Cost: if Fireworks starts billing cache writes,
 // its page gains a column, the parser fails loudly
 // (TestFireworksPageChangesFailLoudly), and this entry must be revisited.
 func cacheWritesUnbilled(vendorID string) bool {
-	return vendorID == "ollama" || vendorID == "fireworks"
+	return vendorID == "ollama" || publishedHostVendor(vendorID)
 }
