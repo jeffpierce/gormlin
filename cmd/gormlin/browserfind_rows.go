@@ -94,7 +94,7 @@ func (b *browserWiring) searchRows(handle cef.Handle, find *tabFind, query strin
 		defer cancel()
 		started := time.Now()
 		outcome, err := w.run(ctx)
-		if err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil {
+		if err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil && w.current() { // not when the tab was closed or left
 			b.log.Warn("browser find through unloaded rows failed", "effect", "rest_of_the_page_not_searched", "module", string(seam.ModuleBrowser), "handle", handle, "error", err)
 		}
 		b.mu.Lock()
@@ -215,12 +215,14 @@ func (w *rowsWalk) back() error {
 // poll takes a step until the page has drawn what it needs, for the given time
 // at most, and only while this search is the one of the tab that shows.
 func (w *rowsWalk) poll(ctx context.Context, op string, within time.Duration) (dom.FindRowsAnswer, error) {
-	return w.repeat(ctx, op, within, func() bool {
-		w.b.mu.Lock()
-		defer w.b.mu.Unlock()
-		tab := w.b.tabs[w.handle]
-		return tab != nil && tab.find == w.find && w.b.activeHandle == w.handle
-	})
+	return w.repeat(ctx, op, within, w.current)
+}
+
+func (w *rowsWalk) current() bool {
+	w.b.mu.Lock()
+	defer w.b.mu.Unlock()
+	tab := w.b.tabs[w.handle]
+	return tab != nil && tab.find == w.find && w.b.activeHandle == w.handle
 }
 
 func (w *rowsWalk) pollAlways(ctx context.Context, op string, within time.Duration) (dom.FindRowsAnswer, error) {

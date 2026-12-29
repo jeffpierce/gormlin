@@ -67,7 +67,7 @@ If the Browser says "Browser input is unavailable until human ownership is obser
 
 ## Find in page
 
-Press Ctrl+F (Command+F on macOS). A **Find in page** bar opens. The page moves to the first match as you type, and the bar shows the match count ("3 of 12", or "No matches"). Enter goes to the next match, Shift+Enter to the previous one, and the **Prev** and **Next** buttons do the same. A page that loads its rows only as you scroll (a long chat) shows "in the loaded part" after the count. When there is no further match there, Enter searches the rest of the page, once round, and goes to the next match; Escape or typing stops that. Press Escape or **Close** to close it; the bar holds the same text when you open it again. Each tab keeps its own search. A site with its own find (Google Docs, a code editor) gets the key first.
+Press Ctrl+F (Command+F on macOS). A **Find in page** bar opens. The page moves to the first match as you type, and the bar shows the match count ("3 of 12", or "No matches"). Enter goes to the next match, Shift+Enter to the previous one, and the **Prev** and **Next** buttons do the same. A page that loads its rows only as you scroll (a long chat) shows "in the loaded part" after the count. When there is no further match there, Enter searches the rest of the page, once round, and goes to the next match; Escape or typing stops that. When a part of the page did not load, or stands in another pane or frame, the bar says "None in the part that could be read" instead of "No matches". Press Escape or **Close** to close it; the bar holds the same text when you open it again. Each tab keeps its own search. A site with its own find (Google Docs, a code editor) gets the key first.
 
 ## Zoom
 
