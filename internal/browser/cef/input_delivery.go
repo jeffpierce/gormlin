@@ -19,6 +19,11 @@ import (
 
 const inputDeliveryTimeout = time.Second
 
+// clickReadyTimeout bounds a click's wait for its page. The page answers with a
+// frame that begins 500 ms after its first one, and a Mac tab that is not on
+// screen gets only about one frame a second.
+const clickReadyTimeout = 3 * time.Second
+
 // A click is confirmed by the page. Keys are not: the tool reads the field back
 // after two frames, which no key sent before them can miss once it has reached
 // the page's compositor thread.
@@ -131,7 +136,11 @@ func (h *Host) observeInput(ctx context.Context, handle Handle, spec observedInp
 }
 
 func (h *Host) armInputObserver(ctx context.Context, handle Handle, spec observedInputSpec, p *inputDelivery, dispatch inputDispatch) (ReadContext, error) {
-	armCtx, cancel := context.WithTimeout(ctx, inputDeliveryTimeout)
+	limit := inputDeliveryTimeout
+	if spec.kind == observeClick {
+		limit = clickReadyTimeout
+	}
+	armCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	request := utf16Units(p.id)
 	frame, renderer, document := utf16Units(p.expected.FrameID), utf16Units(p.expected.RendererID), utf16Units(p.expected.ContextID)
