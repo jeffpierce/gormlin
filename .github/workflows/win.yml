@@ -1,0 +1,29 @@
+name: find-win
+on: push
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with:
+          go: pinned
+      - run: pip install pyautogui pillow
+      - shell: pwsh
+        run: |
+          pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD\dist\ci\gormlin.exe"
+          if ($LASTEXITCODE -ne 0) { throw "build failed: $LASTEXITCODE" }
+      - shell: pwsh
+        timeout-minutes: 20
+        env: {NEXT: "900,232", PREV: "838,232", PYTHONIOENCODING: utf8}
+        run: python find-look/look.py "$PWD\dist\ci\gormlin.exe" "$env:RUNNER_TEMP\out\app" plain,lists,early,stop,rows,long,tabs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: windows, path: "${{ runner.temp }}/out", retention-days: 5}
