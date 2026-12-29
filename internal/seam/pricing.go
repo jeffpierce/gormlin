@@ -61,7 +61,10 @@ type PricingRate struct {
 	Currency              string                `json:"currency"`
 	PricePerMillion       *string               `json:"price_per_million_tokens,omitempty"`
 	Available             bool                  `json:"available"`
-	SourceLocator         string                `json:"source_locator"`
+	// UnpricedReason is set on a row that is not Available because its price
+	// cannot be worked out for a request (PriceDependsOnTime and the others).
+	UnpricedReason string `json:"unpriced_reason,omitempty"`
+	SourceLocator  string `json:"source_locator"`
 	// RateSource names the document the price was read from:
 	// "published_page" (the vendor's HTML pricing page, the default when
 	// empty) or "published_page_markdown" (the vendor's own markdown rendition

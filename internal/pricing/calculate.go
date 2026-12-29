@@ -98,9 +98,16 @@ func (c *calculated) addCounters(request seam.PricingEstimateRequest, snapshot *
 			result.missing = append(result.missing, "cache_write_duration_counts_disagree")
 		}
 	}
+	compat := compatVendor(request.VendorID)
+	// Without a price of their own, tokens written to the cache are plain input
+	// (cacheWritesUnbilled; an OpenAI-compatible host that states none and reports none).
+	noWrites := cacheWritesUnbilled(request.VendorID) ||
+		compat && request.Counters.CacheWriteTokens == nil && !compatStates(request, snapshot, "cache_write", c.partBand)
+	noneWritten := noWrites || request.Counters.CacheWriteTokens != nil && *request.Counters.CacheWriteTokens == 0
+	oneInputPrice := compat && noneWritten && request.Counters.CacheReadTokens == nil && compatOneInputPrice(request, snapshot, c.partBand)
 	if input != nil && *input > 0 {
 		cacheRead := request.Counters.CacheReadTokens
-		if cacheRead == nil {
+		if cacheRead == nil && !oneInputPrice {
 			result.missing = append(result.missing, "cache_read_tokens_unobserved")
 		}
 		write5, write1 := request.CacheWrite5mTokens, request.CacheWrite1hTokens
@@ -111,7 +118,7 @@ func (c *calculated) addCounters(request seam.PricingEstimateRequest, snapshot *
 			if request.Counters.CacheWriteTokens == nil && (write5 == nil || write1 == nil) {
 				result.missing = append(result.missing, "cache_write_duration_unobserved")
 			}
-		} else if !cacheWritesUnbilled(request.VendorID) && request.Counters.CacheWriteTokens == nil {
+		} else if !noWrites && request.Counters.CacheWriteTokens == nil {
 			result.missing = append(result.missing, "cache_write_tokens_unobserved")
 		}
 	}
@@ -122,6 +129,8 @@ func (c *calculated) addCounters(request seam.PricingEstimateRequest, snapshot *
 			if positive(request.Counters.CacheReadTokens) || positive(request.Counters.CacheWriteTokens) || positive(request.CacheWrite5mTokens) || positive(request.CacheWrite1hTokens) {
 				result.missing = append(result.missing, "cache_counts_exceed_input")
 			}
+		} else if oneInputPrice {
+			regularInput = input
 		} else if request.Counters.CacheReadTokens != nil {
 			writesKnown := false
 			writeCount := int64(0)
@@ -131,12 +140,12 @@ func (c *calculated) addCounters(request seam.PricingEstimateRequest, snapshot *
 				writesKnown = ok
 			}
 			if request.VendorID != "anthropic" && request.Counters.CacheWriteTokens != nil {
-				if !cacheWritesUnbilled(request.VendorID) {
+				if !noWrites {
 					writesKnown = true
 					writeCount = *request.Counters.CacheWriteTokens
 				}
 			}
-			if cacheWritesUnbilled(request.VendorID) {
+			if noWrites {
 				writesKnown = true
 			}
 			if writesKnown {
@@ -164,9 +173,22 @@ func (c *calculated) addCounters(request seam.PricingEstimateRequest, snapshot *
 			if request.CacheWrite1hTokens != nil {
 				result.add(request, snapshot, "cache_write_1h", request.CacheWrite1hTokens)
 			}
-		} else if !cacheWritesUnbilled(request.VendorID) && request.Counters.CacheWriteTokens != nil {
+		} else if !noWrites && request.Counters.CacheWriteTokens != nil {
 			result.add(request, snapshot, "cache_write", request.Counters.CacheWriteTokens)
 		}
+	}
+	if compat && compatStates(request, snapshot, compatRequestFee, c.partBand) {
+		result.missing = append(result.missing, seam.PriceRequestNotCounted)
+	}
+	if compat && compatStates(request, snapshot, compatImage, c.partBand) {
+		result.missing = append(result.missing, seam.PriceImageDiffers)
+	}
+	if reasoning := request.Counters.ReasoningTokens; compat && (reasoning == nil || *reasoning > 0) &&
+		compatStates(request, snapshot, compatReasoning, c.partBand) {
+		result.missing = append(result.missing, "output_"+seam.PriceReasoningDiffers)
+		result.components = append(result.components, seam.PricingComponent{Category: "output", ObservedTokens: output,
+			Coverage: "unpriced", Reason: seam.PriceReasoningDiffers})
+		return
 	}
 	if !images {
 		result.add(request, snapshot, "output", output)

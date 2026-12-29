@@ -87,7 +87,7 @@ func stateFromLine(line usagelog.Line) attemptState {
 		v.FirstEvidenceID, v.LatestEvidenceID, v.LastObservationID = r.Attempt, r.Attempt, r.Attempt
 	}
 	if c := r.Cost; c != nil {
-		v.RecordedCost = &seam.UsageRecordedCost{Amount: c.Amount, Currency: c.Currency, Coverage: c.Coverage, At: line.At,
+		v.RecordedCost = &seam.UsageRecordedCost{Amount: c.Amount, Currency: c.Currency, Coverage: c.Coverage, At: line.At, Missing: c.Missing,
 			ContextBand: c.ContextBand, ContextThresholdTokens: c.ContextThresholdTokens}
 	}
 	return attemptState{view: v, baseline: r.ThreadBaseline, cumulative: r.ThreadTotal}
@@ -121,7 +121,7 @@ func (s *Store) costOf(ctx context.Context, v seam.UsageAttemptView) *usagelog.C
 	if _, ok := new(big.Rat).SetString(*amount); !ok {
 		return nil
 	}
-	return &usagelog.Cost{Amount: *amount, Currency: *e.Currency, Coverage: e.Coverage,
+	return &usagelog.Cost{Amount: *amount, Currency: *e.Currency, Coverage: e.Coverage, Missing: e.MissingCategories,
 		ContextBand: e.ContextBand, ContextThresholdTokens: e.ContextThresholdTokens,
 		ContextBandBasis: e.ContextBandBasis, ContextBandRequestInputTokens: e.ContextBandRequestInputTokens}
 }

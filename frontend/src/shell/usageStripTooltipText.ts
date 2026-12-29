@@ -98,8 +98,12 @@ export interface TodayStripTooltipOptions {
   readonly inputMissingAttempts?: number;
   readonly outputMissingAttempts?: number;
   readonly cost?: string;
-  readonly pricedAttempts?: number;
-  readonly unpricedAttempts?: number;
+  /** Today's metered requests: all, those with a known cost, those of them whose cost is known in part only. */
+  readonly meteredAttempts?: number;
+  readonly valuedAttempts?: number;
+  readonly partialAttempts?: number;
+  /** Why the spend is more than the known amount, in words; '' when it is not. */
+  readonly costGap?: string;
   /** From the host's window valuation; undefined when no valuation was read. */
   readonly apiAttempts?: number;
   readonly subscriptionAttempts?: number;
@@ -131,15 +135,17 @@ export function todayStripTooltipText(options: TodayStripTooltipOptions): string
     output ? `Output: ${output}${outputMissing > 0 ? ` (at least; ${outputMissing} requests had no output count)` : ''}.` : '',
   ].filter(Boolean);
 
-  const priced = options.pricedAttempts ?? 0;
-  const unpriced = options.unpricedAttempts ?? 0;
+  const all = options.meteredAttempts ?? 0, valued = options.valuedAttempts ?? 0, partial = options.partialAttempts ?? 0;
   // Cost text is "<face>; <detail>" (usageStripValues.todayCost).
   const [face = '', ...rest] = (options.cost ?? '').split(';').map((part) => part.trim());
-  const detail = rest.filter((part) => !/^\d+\s+unpriced$/i.test(part)).join('; ');
+  const detail = rest.join('; ');
   // No metered API request today: which lanes today's requests ran on instead, counted from the host's per-model rows.
   const noApi = options.apiAttempts === 0 && (options.totalAttempts ?? 0) > 0 ? noApiSpendText(options) : '';
-  if (priced > 0) {
-    parts.push(`Spend is shown as ${face || 'an estimated amount'}. It is an estimate for ${priced} priced API requests${unpriced > 0 ? `; ${unpriced} requests had no available price` : ''}, not a confirmed billed amount.${detail ? ` Also: ${detail}.` : ''}`);
+  if (valued > 0) {
+    // Each request is counted once: its cost is known, known in part, or not known.
+    const counts = [[valued - partial, 'counted in full'], [partial, 'counted in part'], [all - valued, 'not counted']] as const;
+    const split = options.costGap || all > valued ? `: ${counts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(', ')}` : '';
+    parts.push(`Spend: ${face || 'an estimated amount'}, not a confirmed bill. ${all} API ${all === 1 ? 'request' : 'requests'}${split}.${options.costGap ? ` Missing: ${options.costGap}.` : ''}${detail ? ` Also: ${detail}.` : ''}`);
   } else if (face === 'unpriced') {
     parts.push(`Spend is unpriced: ${detail || 'no supported API price is available for today’s metered usage'}. Unpriced does not mean free or $0.00.`);
   } else if (face === 'subscription') {

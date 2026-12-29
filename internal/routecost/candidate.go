@@ -3,6 +3,7 @@ package routecost
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jeffpierce/gormlin/internal/routing"
@@ -129,6 +130,10 @@ func (e *Estimator) candidate(ctx context.Context, base seam.UsageAttemptView, p
 	quote, why := e.quote.Quote(ctx, quoted)
 	if why != "" {
 		c.Unpriced = why
+		return c
+	}
+	if quote.Amount == nil {
+		c.Unpriced = "price_not_worked_out:" + strings.Join(quote.MissingCategories, ",")
 		return c
 	}
 	c.CostUSD = *quote.Amount

@@ -32,6 +32,7 @@ export interface PricingRate {
   readonly currency: string;
   readonly price_per_million_tokens?: string;
   readonly available: boolean;
+  readonly unpriced_reason?: string;
   readonly source_locator: string;
   readonly rate_source?: string;
   readonly rate_source_url?: string;

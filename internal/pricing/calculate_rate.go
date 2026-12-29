@@ -12,6 +12,9 @@ const (
 	rateSourceMarkdown = "published_page_markdown"
 )
 
+// reasonNoRate: the snapshot holds no row for the category.
+const reasonNoRate = "applicable_published_rate_unavailable"
+
 // selectRate returns the one published rate for the category in the band of
 // the request the tokens belong to (matched on band.input, that request's own
 // size), or the named reason no price applies.
@@ -40,7 +43,7 @@ func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnaps
 		if rate.Category != category || !rateMatchesRequest(rate, request) {
 			continue
 		}
-		if compatEveryModelRate(rate, request) && compatModelRowExists(snapshot, request, category) {
+		if compatEveryModelRate(rate, request) && compatModelRowExists(snapshot, request) {
 			continue
 		}
 		if period != "" && rate.RatePeriod != period {
@@ -86,10 +89,13 @@ func selectRate(request seam.PricingEstimateRequest, snapshot *seam.PricingSnaps
 	case count == 0 && unbounded:
 		return nil, "context_threshold_unpublished"
 	case count == 0:
-		return nil, "applicable_published_rate_unavailable"
+		return nil, reasonNoRate
 	}
 	if band.documentedOnly && band.name == bandLong && found.ContextBand == "" {
 		return nil, "long_context_band_missing_from_snapshot"
+	}
+	if found.UnpricedReason != "" {
+		return nil, found.UnpricedReason
 	}
 	if !found.Available || found.PricePerMillion == nil {
 		if found.ContextBand == bandLong {

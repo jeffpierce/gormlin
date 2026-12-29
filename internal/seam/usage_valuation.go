@@ -26,6 +26,30 @@ type UsageAttemptValuation struct {
 	Estimate               *PricingEstimate `json:"estimate,omitempty"`
 }
 
+// UnpricedRequestRunning stands for the reasons of a request that has not
+// ended: its counts and its cost come when it does.
+const UnpricedRequestRunning = "request_running"
+
+// UnpricedReasons is what a request's known cost leaves out, as codes; empty
+// when the whole cost is known or the request has none (local, no effect).
+// A line saved before its reasons were kept answers estimate_coverage_<coverage>.
+func UnpricedReasons(v UsageAttemptValuation) []string {
+	switch {
+	case v.State == UsageValuationNotApplicable:
+		return nil
+	case v.State != UsageValuationEstimated || v.Estimate == nil:
+		if v.Reason == "" {
+			return []string{"attempt_estimate_missing"}
+		}
+		return []string{v.Reason}
+	case v.Estimate.Coverage == "complete" && v.Estimate.Amount != nil:
+		return nil
+	case len(v.Estimate.MissingCategories) == 0:
+		return []string{"estimate_coverage_" + v.Estimate.Coverage}
+	}
+	return v.Estimate.MissingCategories
+}
+
 type UsageValuationReply struct {
 	ObservedAt time.Time               `json:"observed_at"`
 	Attempts   []UsageAttemptValuation `json:"attempts"`

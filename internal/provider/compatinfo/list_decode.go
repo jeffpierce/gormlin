@@ -32,10 +32,7 @@ type listedModel struct {
 	Architecture        *struct {
 		InputModalities []string `json:"input_modalities"`
 	} `json:"architecture"`
-	Pricing *struct {
-		Prompt     json.RawMessage `json:"prompt"`
-		Completion json.RawMessage `json:"completion"`
-	} `json:"pricing"`
+	Pricing     map[string]json.RawMessage `json:"pricing"`
 	TopProvider *struct {
 		MaxCompletionTokens json.RawMessage `json:"max_completion_tokens"`
 	} `json:"top_provider"`
@@ -94,20 +91,10 @@ func buildModel(row listedModel, settings providerconfig.CompatSettings, host st
 	if caps.ToolCalling != nil || caps.Reasoning != nil || caps.OutputTokenLimit != nil || len(caps.InputModalities) > 0 {
 		m.Capabilities = caps
 	}
-	if providerconfig.CompatListingStatesPrices(settings) && row.Pricing != nil {
-		m.ListedPrice = listedPrice(row.Pricing.Prompt, row.Pricing.Completion)
+	if providerconfig.CompatListingStatesPrices(settings) {
+		m.ListedPrice = listedPrice(row.Pricing)
 	}
 	return m
-}
-
-// listedPrice needs both rates stated and convertible; otherwise no price.
-func listedPrice(prompt, completion json.RawMessage) *seam.ModelListedPrice {
-	in, ok1 := priceText(prompt)
-	out, ok2 := priceText(completion)
-	if !ok1 || !ok2 {
-		return nil
-	}
-	return &seam.ModelListedPrice{InputPerMillion: in, OutputPerMillion: out}
 }
 
 func priceText(raw json.RawMessage) (string, bool) {

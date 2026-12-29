@@ -35,7 +35,7 @@ export function CompatAccountSection({ client, accountID, compat, models, onProb
     <dl className="compatHost__facts">
       <div><dt>Host</dt><dd>{compat.display_name}</dd></div>
       <div><dt>Base URL host</dt><dd>{baseURLHost(compat.base_url)}</dd></div>
-      <div><dt>Price</dt><dd>{priceFactText(compat.price_source, compat.operator_input_per_million, compat.operator_output_per_million)}</dd></div>
+      <div><dt>Price</dt><dd>{priceFactText(compat.price_source, compat.operator_input_per_million, compat.operator_output_per_million, compat.operator_cached_input_per_million)}</dd></div>
     </dl>
     <CompatPriceSetting client={client} accountID={accountID} compat={compat} open={priceOpen} onOpenChange={onPriceOpen} onSaved={onProbed} />
     <CompatDialectTable dialect={compat.dialect} caption="Dialect Gormlin holds for this host" />

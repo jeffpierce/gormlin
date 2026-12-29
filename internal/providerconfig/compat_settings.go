@@ -15,10 +15,12 @@ const (
 )
 
 // OperatorPrice is the account-wide rate the operator typed when the price
-// source is "operator". Decimal strings in USD per million tokens.
+// source is "operator". Decimal strings in USD per million tokens. The price
+// for cached input is optional; empty means the operator gave none.
 type OperatorPrice struct {
-	InputPerMillion  string `json:"input_per_million"`
-	OutputPerMillion string `json:"output_per_million"`
+	InputPerMillion       string `json:"input_per_million"`
+	OutputPerMillion      string `json:"output_per_million"`
+	CachedInputPerMillion string `json:"cached_input_per_million,omitempty"`
 }
 
 // CompatSettings is the strict non-secret settings record of one
@@ -105,7 +107,8 @@ func (s CompatSettings) Validate() error {
 		prices = append(prices, price)
 	}
 	for _, p := range prices {
-		if !decimalString(p.InputPerMillion) || !decimalString(p.OutputPerMillion) {
+		if !decimalString(p.InputPerMillion) || !decimalString(p.OutputPerMillion) ||
+			(p.CachedInputPerMillion != "" && !decimalString(p.CachedInputPerMillion)) {
 			return fmt.Errorf("operator prices must be non-negative decimal strings")
 		}
 	}

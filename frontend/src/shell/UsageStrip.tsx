@@ -32,6 +32,8 @@ export interface UsageStripProps {
   readonly todayOutput?: UsageValue;
   /** Today's spend as "<face>; <detail>" (usageStripValues.todayCost). */
   readonly todayCost?: UsageValue;
+  /** Why the spend is more than the known amount: beside it in the compact line, in a line of its own above the wide one. */
+  readonly todayCostGap?: string;
   /** Not drawn: before any totals exist the Today block is left out. */
   readonly todayFallback?: string;
   readonly coverageLabel?: string;
@@ -96,12 +98,11 @@ function costText(value: UsageValue): string {
   return /^\d/.test(raw) ? `$${raw}` : raw;
 }
 
-/* The strip shows the design's short money form ("$0.00"), or the cost's
- * word (the part before ";"); the full host text (estimate wording,
- * unpriced count, full precision, the reason) stays in the tooltip. */
+/* The strip shows the design's short money form ("$0.00", "at least $0.50"), or
+ * the cost's word (the part before ";"); the full host text stays in the tooltip. */
 function compactCostText(value: UsageValue): string {
   const full = costText(value);
-  const match = /^(~?)\$(\d+(?:\.\d+)?)/.exec(full);
+  const match = /^(~|at least |)\$(\d+(?:\.\d+)?)/.exec(full);
   if (!match) return full.split(';')[0].trim();
   const amount = Number(match[2]);
   return Number.isFinite(amount) ? `${match[1]}$${amount.toFixed(2)}` : full;
@@ -124,6 +125,7 @@ export function UsageStrip({
   todayInput,
   todayOutput,
   todayCost,
+  todayCostGap,
   todayInputPartial,
   todayOutputPartial,
   todayTooltip,
@@ -166,6 +168,7 @@ export function UsageStrip({
         <span>{windowNotice}</span>
         {onWindowNoticeDismiss && <button type="button" className="usage-strip__noticeDismiss target-size gormlin-focus-ring" aria-label="Dismiss context window notice" onClick={onWindowNoticeDismiss}>×</button>}
       </p>}
+      {hasToday && todayCostGap && <p className="usage-strip__notice usage-strip__costGap" aria-hidden="true"><span>Not in today’s cost: {todayCostGap}.</span></p>}
       <div className="usage-strip__summary">
         {hasContext && <><Tooltip className="usage-strip__contextTooltip" content={contextHelp}>
           <span className="usage-strip__context gormlin-focus-ring" role="group" aria-label="Context usage">
@@ -193,7 +196,7 @@ export function UsageStrip({
         <span className="usage-strip__divider" aria-hidden="true" /></>}
 
         {hasToday && <Tooltip className="usage-strip__todayTooltip" content={todayHelp}>
-          <span className="usage-strip__today gormlin-focus-ring" role="group" aria-label={`Today's usage totals: ${todayCounts}, ${compactCostText(todayCost)}`}>
+          <span className="usage-strip__today gormlin-focus-ring" role="group" aria-label={`Today's usage totals: ${todayCounts}, ${compactCostText(todayCost)}${todayCostGap ? `: ${todayCostGap}` : ''}`}>
             <span aria-hidden="true">Today</span>
             <span className="usage-strip__mono" aria-hidden="true">{todayCounts}</span>
             <span className="usage-strip__cost" aria-hidden="true">{compactCostText(todayCost)}</span>
@@ -207,13 +210,14 @@ export function UsageStrip({
           </span>
         </Tooltip>}
 
+        {hasToday && todayCostGap && <span className="usage-strip__compactGap" aria-hidden="true">{todayCostGap}</span>}
         <Tooltip className="usage-strip__detailTooltip" content={detailTooltip ?? `Usage detail opens a fuller usage view. ${todayHelp}`}>
           <button
             ref={detailButtonRef}
             className="usage-strip__detail target-size gormlin-focus-ring"
             type="button"
             aria-disabled={!ready}
-            aria-label="Usage detail"
+            aria-label={todayCostGap ? `Usage detail. ${compactCostText(todayCost)}: ${todayCostGap}` : 'Usage detail'}
             onClick={onUsageDetail}
           >
             <span className="usage-strip__detailLabel" aria-hidden="true">Usage detail

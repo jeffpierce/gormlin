@@ -97,6 +97,8 @@ type CompatConnect struct {
 	// strings, required exactly when PriceSource is operator.
 	OperatorInputPerMillion  string `json:"operator_input_per_million,omitempty"`
 	OperatorOutputPerMillion string `json:"operator_output_per_million,omitempty"`
+	// OperatorCachedInputPerMillion is optional beside them.
+	OperatorCachedInputPerMillion string `json:"operator_cached_input_per_million,omitempty"`
 }
 
 func (r APIKeyConnectRequest) MarshalJSON() ([]byte, error) {

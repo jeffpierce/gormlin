@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/big"
 	"os"
+	"slices"
 	"sort"
 	"time"
 
@@ -120,6 +121,15 @@ func (l *Log) History(now time.Time, days int, loc *time.Location) (seam.UsageHi
 				reply.PartialCost++
 				p.PartialCost++
 				p.PartialCostByCurrency[line.Cost.Currency]++
+				missing := line.Cost.Missing
+				if len(missing) == 0 {
+					missing = []string{"estimate_coverage_" + line.Cost.Coverage}
+				}
+				for _, reason := range missing {
+					if !slices.Contains(p.UnpricedReasons, reason) {
+						p.UnpricedReasons = append(p.UnpricedReasons, reason)
+					}
+				}
 			}
 			total := sums[i][line.Cost.Currency]
 			if total == nil {

@@ -101,6 +101,7 @@ export interface GoalBudgetObservation {
   readonly coverage: string;
   readonly observed_at: string;
   readonly reason?: string;
+  readonly unpriced_reasons?: readonly string[];
   readonly vendor_ids?: readonly string[];
   readonly counts?: string;
   readonly linked_requests?: number;
@@ -402,6 +403,7 @@ export interface GoalSpendAccounting {
   readonly amount?: string;
   readonly coverage: string;
   readonly reason?: string;
+  readonly unpriced_reasons?: readonly string[];
   readonly estimate_ids: readonly string[];
 }
 

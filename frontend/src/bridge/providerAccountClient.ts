@@ -10,7 +10,7 @@ export interface ProviderAccountClient {
   readonly readProviderProbeOutcome: (commandID: string, accountID: string) => Promise<ProviderProbeOutcomeReply>;
   /** One account Save. `secret` is only sent for replace_key; `model` for probe, or the price-table row a set_price edits ("*" = every other model); the price only for set_price. */
   readonly updateProviderAccount: (input: { accountID: string; action: ProviderAccountAction; secret?: string; model?: string; commandID?: string;
-    price?: { source: CompatPriceSource; input?: string; output?: string } }) => Promise<ProviderAccountUpdateReply>;
+    price?: { source: CompatPriceSource; input?: string; output?: string; cached?: string } }) => Promise<ProviderAccountUpdateReply>;
   /** Opens the vendor's own sign-in for this account where it reads its login. cancelProviderRouteEnrollment(commandID) ends one that waits. */
   readonly launchProviderAccountSignIn: (accountID: string, commandID: string) => Promise<ProviderAccountSignInReply>;
 }
@@ -35,7 +35,8 @@ export function providerAccountRequests(request: ClientRequest, { setting, once 
         ...(input.action === 'replace_key' ? { secret: input.secret ?? '' } : {}),
         ...(input.action === 'probe' || (input.action === 'set_price' && input.model) ? { model: input.model ?? '' } : {}),
         ...(input.action === 'set_price' && input.price ? { price_source: input.price.source,
-          ...(input.price.source === 'operator' ? { operator_input_per_million: input.price.input ?? '', operator_output_per_million: input.price.output ?? '' } : {}) } : {}),
+          ...(input.price.source === 'operator' ? { operator_input_per_million: input.price.input ?? '', operator_output_per_million: input.price.output ?? '',
+            ...(input.price.cached ? { operator_cached_input_per_million: input.price.cached } : {}) } : {}) } : {}),
       };
       const reply = (await (input.action === 'probe' || input.action === 'remove' ? once : setting)('command', ProviderAccountUpdateSchema, { ...payload }, [ProviderAccountUpdateSchema], 130_000)) as ProviderAccountUpdateReply;
       const cause = invalidationCause(input.action);

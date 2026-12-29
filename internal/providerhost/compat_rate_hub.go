@@ -78,7 +78,7 @@ func (h *CompatRateHub) publishPublished(accountID string, settings providerconf
 }
 
 // publish turns one listing into rates according to the account price source:
-// listing uses each model's own listed price, operator is the typed pair for
+// listing uses each model's own listed price, operator is the typed price for
 // every model of the account (seam.CompatEveryModel), unpriced withdraws the
 // previous rates with an empty publication. count is how many of the listed
 // models are priced.
@@ -92,7 +92,7 @@ func (h *CompatRateHub) publish(accountID string, settings providerconfig.Compat
 		source = seam.CompatRateSourceListing
 		for _, m := range models {
 			if m.ListedPrice != nil {
-				rates = append(rates, seam.CompatModelRate{Model: m.ID, InputPerMillion: m.ListedPrice.InputPerMillion, OutputPerMillion: m.ListedPrice.OutputPerMillion})
+				rates = append(rates, seam.CompatModelRate{Model: m.ID, Price: *m.ListedPrice})
 			}
 		}
 		count = len(rates)
@@ -140,16 +140,20 @@ func (h *CompatRateHub) publishSettled(accountID string, settings providerconfig
 func operatorRates(settings providerconfig.CompatSettings) []seam.CompatModelRate {
 	rates := make([]seam.CompatModelRate, 0, 1+len(settings.ModelPrices))
 	if settings.OperatorPrice != nil {
-		rates = append(rates, seam.CompatModelRate{Model: seam.CompatEveryModel, InputPerMillion: settings.OperatorPrice.InputPerMillion,
-			OutputPerMillion: settings.OperatorPrice.OutputPerMillion})
+		rates = append(rates, operatorRate(seam.CompatEveryModel, *settings.OperatorPrice))
 	}
 	for model, price := range settings.ModelPrices {
-		rates = append(rates, seam.CompatModelRate{Model: model, InputPerMillion: price.InputPerMillion, OutputPerMillion: price.OutputPerMillion})
+		rates = append(rates, operatorRate(model, price))
 	}
 	if len(rates) == 0 {
 		return nil
 	}
 	return rates
+}
+
+func operatorRate(model string, price providerconfig.OperatorPrice) seam.CompatModelRate {
+	return seam.CompatModelRate{Model: model, Price: seam.ModelListedPrice{InputPerMillion: price.InputPerMillion,
+		OutputPerMillion: price.OutputPerMillion, CachedInputPerMillion: price.CachedInputPerMillion}}
 }
 
 // operatorPricedCount is how many listed models the typed table prices: all of

@@ -69,7 +69,9 @@ type GoalBudgetObservation struct {
 	Coverage      string          `json:"coverage"`
 	ObservedAt    time.Time       `json:"observed_at"`
 	Reason        string          `json:"reason,omitempty"`
-	VendorIDs     []string        `json:"vendor_ids,omitempty"`
+	// UnpricedReasons says what a spend budget's value leaves out, as codes.
+	UnpricedReasons []string `json:"unpriced_reasons,omitempty"`
+	VendorIDs       []string `json:"vendor_ids,omitempty"`
 	// Counts says in plain words what the measured value counts.
 	Counts string `json:"counts,omitempty"`
 	// LinkedRequests is how many provider requests the goal holds;

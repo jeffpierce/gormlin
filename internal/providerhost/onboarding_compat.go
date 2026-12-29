@@ -36,7 +36,8 @@ func compatConnectSettings(c *seam.CompatConnect) (providerconfig.CompatSettings
 		settings.Dialect = compatdialect.Dialect{}.Normalize()
 	}
 	if c.PriceSource == compatdialect.PriceOperator {
-		settings.OperatorPrice = &providerconfig.OperatorPrice{InputPerMillion: c.OperatorInputPerMillion, OutputPerMillion: c.OperatorOutputPerMillion}
+		settings.OperatorPrice = &providerconfig.OperatorPrice{InputPerMillion: c.OperatorInputPerMillion, OutputPerMillion: c.OperatorOutputPerMillion,
+			CachedInputPerMillion: c.OperatorCachedInputPerMillion}
 	}
 	if err := settings.ValidateForSave(); errors.Is(err, providerconfig.ErrCompatPriceRequired) {
 		return providerconfig.CompatSettings{}, apiKeyRefusal(seam.CodeProtocolUnqualified, providerconfig.CompatPriceRequiredCause, seam.RefusalTargetNotFound)

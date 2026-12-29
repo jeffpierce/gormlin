@@ -113,6 +113,8 @@ type UsageRecordedCost struct {
 	Currency string    `json:"currency"`
 	Coverage string    `json:"coverage"`
 	At       time.Time `json:"at"`
+	// Missing says what Amount leaves out when Coverage is not complete.
+	Missing []string `json:"missing,omitempty"`
 	// ContextBand and ContextThresholdTokens are the input-size band the
 	// request was priced in; empty for models with no band.
 	ContextBand            string `json:"context_band,omitempty"`

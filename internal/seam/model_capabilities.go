@@ -31,6 +31,17 @@ type ModelCapabilities struct {
 type ModelListedPrice struct {
 	InputPerMillion  string `json:"input_per_million"`
 	OutputPerMillion string `json:"output_per_million"`
+	// CachedInputPerMillion and CacheWritePerMillion are empty when the host
+	// states no such price; that is never read as the input price or as 0.
+	CachedInputPerMillion string `json:"cached_input_per_million,omitempty"`
+	CacheWritePerMillion  string `json:"cache_write_per_million,omitempty"`
+	// NotApplied names, by pricing category, a price the host states that
+	// cannot be worked out for a request (the Price... reasons).
+	NotApplied map[string]string `json:"not_applied,omitempty"`
+	// Long are the whole prices of requests with more than AboveInputTokens
+	// input tokens, smallest first; AboveInputTokens is 0 on the normal price.
+	AboveInputTokens int64              `json:"above_input_tokens,omitempty"`
+	Long             []ModelListedPrice `json:"long,omitempty"`
 }
 
 // ImageOutputAccountOptIn: the route can offer hosted image generation for

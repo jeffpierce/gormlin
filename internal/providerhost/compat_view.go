@@ -25,10 +25,12 @@ func compatRouteView(route providerconfig.Route) *seam.CompatRouteView {
 		PublishedPrices: compatdialect.PublishedPriceVendor(settings.HostKind) != ""}
 	if settings.OperatorPrice != nil {
 		view.OperatorInputPerMillion, view.OperatorOutputPerMillion = settings.OperatorPrice.InputPerMillion, settings.OperatorPrice.OutputPerMillion
+		view.OperatorCachedInputPerMillion = settings.OperatorPrice.CachedInputPerMillion
 	}
 	view.ModelPrices = make([]seam.CompatModelPriceView, 0, len(settings.ModelPrices))
 	for model, price := range settings.ModelPrices {
-		view.ModelPrices = append(view.ModelPrices, seam.CompatModelPriceView{Model: model, InputPerMillion: price.InputPerMillion, OutputPerMillion: price.OutputPerMillion})
+		view.ModelPrices = append(view.ModelPrices, seam.CompatModelPriceView{Model: model, InputPerMillion: price.InputPerMillion, OutputPerMillion: price.OutputPerMillion,
+			CachedInputPerMillion: price.CachedInputPerMillion})
 	}
 	sort.Slice(view.ModelPrices, func(i, j int) bool { return view.ModelPrices[i].Model < view.ModelPrices[j].Model })
 	for _, nf := range settings.Dialect.Fields() {

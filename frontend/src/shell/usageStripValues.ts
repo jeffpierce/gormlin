@@ -1,6 +1,7 @@
 import type { ProviderTopologyObservation } from '../admin/providerTopologyObservation';
 import type { RouteModelChoice } from '../bridge/routeModelChoiceClient';
 import type { UsageSummaryView } from '../usage/usageClient';
+import { costGapText, kindGaps, settledGaps } from '../usage/costGapText';
 import type { SelectedBindingLaneHint } from './usageLanePresentation';
 
 /* Values for the usage strip. The project lead, 2026-11-05: "why are we showing blank context ever". Every
@@ -36,7 +37,14 @@ function laneClassesUsed(reply: UsageSummaryView, topology: ProviderTopologyObse
   return used;
 }
 
-/** Today's spend. Metered spend is "~$x … API estimate" (the existing form); no metered spend is "$0.00";
+/** Why today's metered spend is more than the known amount, in words; '' when it is not. A request that
+ * still runs is no reason: its cost comes when it ends. */
+export function todayCostGap(reply: UsageSummaryView | null): string {
+  return (reply?.window_valuation?.estimated_api_cost?.unpriced_attempts ?? 0) > 0
+    ? costGapText(settledGaps(kindGaps(reply?.window_valuation, 'estimated_api_cost'))) : '';
+}
+
+/** Today's spend. Metered spend is "~$x … API estimate", or "at least $x" when some of it is not known; no metered spend is "$0.00";
  * subscription-only usage is "subscription"; "unpriced" only when a metered request really has no price. */
 export function todayCost(ready: boolean, reply: UsageSummaryView | null, error: string | null | undefined,
   topology: ProviderTopologyObservation | undefined): string {
@@ -49,12 +57,11 @@ export function todayCost(ready: boolean, reply: UsageSummaryView | null, error:
     ? `subscription usage would be ~${money(equivalent?.currency, equivalent?.valued_subtotal ?? '0')} at API prices` : '';
   if (metered && metered.attempt_count > 0) {
     if (metered.valued_attempts > 0) {
-      const base = `~${metered.currency === 'USD' ? '$' : ''}${metered.valued_subtotal} ${metered.currency || 'currency unavailable'} API estimate`;
-      return [base, metered.unpriced_attempts > 0 ? `${metered.unpriced_attempts} unpriced` : '', subscription].filter(Boolean).join('; ');
+      const base = `${todayCostGap(reply) ? 'at least ' : '~'}${metered.currency === 'USD' ? '$' : ''}${metered.valued_subtotal} ${metered.currency || 'currency unavailable'} API estimate`;
+      return [base, subscription].filter(Boolean).join('; ');
     }
-    const reasons = new Set((valuation?.models ?? []).filter((m) => m.kind === 'estimated_api_cost' && m.unpriced_attempts > 0)
-      .flatMap((m) => m.unpriced_reasons ?? []));
-    return `unpriced; ${metered.attempt_count} metered request${metered.attempt_count === 1 ? '' : 's'} today ha${metered.attempt_count === 1 ? 's' : 've'} no published price${reasons.size ? ` (${[...reasons].join(', ')})` : ''}`;
+    const reasons = costGapText(kindGaps(valuation, 'estimated_api_cost'));
+    return `unpriced; ${metered.attempt_count} metered request${metered.attempt_count === 1 ? '' : 's'} today ha${metered.attempt_count === 1 ? 's' : 've'} no known cost${reasons ? ` (${reasons})` : ''}`;
   }
   if (!valuation && reply.totals.attempts > 0) {
     const classes = laneClassesUsed(reply, topology);

@@ -55,4 +55,5 @@ send-without-access
 image-notice
 access-in-turn
 helper-and-folder
+host-costs
 returned-messages

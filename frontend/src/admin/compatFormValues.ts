@@ -27,7 +27,8 @@ export interface CompatFormState {
 /** The registration block the host receives. */
 export function compatBlock(v: CompatFormValues): CompatConnect {
   return { base_url: v.baseURL.trim(), host_kind: v.kind, display_name: v.displayName.trim(), price_source: v.priceSource,
-    ...(v.priceSource === 'operator' ? { operator_input_per_million: v.inputPrice.trim(), operator_output_per_million: v.outputPrice.trim() } : {}) };
+    ...(v.priceSource === 'operator' ? { operator_input_per_million: v.inputPrice.trim(), operator_output_per_million: v.outputPrice.trim(),
+      ...(v.cachedPrice.trim() ? { operator_cached_input_per_million: v.cachedPrice.trim() } : {}) } : {}) };
 }
 
 /**
@@ -51,13 +52,13 @@ export function compatFormFromPreset(kind: CompatHostKind, presets: readonly Com
   const preset = presets?.find((p) => p.kind === kind);
   const baseURL = preset?.base_url ?? '';
   return { priceChosen: false, values: { kind, displayName: kind === 'custom' || !preset ? '' : preset.label, baseURL,
-    priceSource: defaultPriceSource(compatFormPlace(kind, baseURL, presets)), inputPrice: '', outputPrice: '' } };
+    priceSource: defaultPriceSource(compatFormPlace(kind, baseURL, presets)), inputPrice: '', outputPrice: '', cachedPrice: '' } };
 }
 
 /** One edit. A price edit is the person's choice; any other edit lets the price follow where the host now is. */
 export function editCompatForm(state: CompatFormState, patch: Partial<CompatFormValues>, presets: readonly CompatPreset[] | null): CompatFormState {
   const values = { ...state.values, ...patch };
-  if (patch.priceSource !== undefined || patch.inputPrice !== undefined || patch.outputPrice !== undefined) return { values, priceChosen: true };
+  if (patch.priceSource !== undefined || patch.inputPrice !== undefined || patch.outputPrice !== undefined || patch.cachedPrice !== undefined) return { values, priceChosen: true };
   const place = compatFormPlace(values.kind, values.baseURL, presets);
   const followed = followPlace(values, place, state.priceChosen);
   const note = followed.note ?? (place.onThisComputer ? undefined : state.priceNote);

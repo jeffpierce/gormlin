@@ -46,15 +46,18 @@ type MoneyPolicyEstimateReference struct {
 // only with complete valuation. Reference samples do not change cost coverage.
 type MoneyPolicySummary struct {
 	MoneyPolicyQuery
-	AsOf                      time.Time                      `json:"as_of"`
-	Revision                  int64                          `json:"revision"`
-	Amount                    *string                        `json:"amount"`
-	ValuedSubtotal            string                         `json:"valued_subtotal"`
-	Complete                  bool                           `json:"complete"`
-	ScannedAttempts           int                            `json:"scanned_attempts"`
-	ValuedAttempts            int                            `json:"valued_attempts"`
-	NoEffectAttempts          int                            `json:"no_effect_attempts"`
-	Gaps                      []MoneyPolicyGap               `json:"gaps"`
+	AsOf             time.Time        `json:"as_of"`
+	Revision         int64            `json:"revision"`
+	Amount           *string          `json:"amount"`
+	ValuedSubtotal   string           `json:"valued_subtotal"`
+	Complete         bool             `json:"complete"`
+	ScannedAttempts  int              `json:"scanned_attempts"`
+	ValuedAttempts   int              `json:"valued_attempts"`
+	NoEffectAttempts int              `json:"no_effect_attempts"`
+	Gaps             []MoneyPolicyGap `json:"gaps"`
+	// UnpricedReasons says why ValuedSubtotal leaves costs out: the missing
+	// categories of the requests it values in part or not at all.
+	UnpricedReasons           []string                       `json:"unpriced_reasons,omitempty"`
 	HasMore                   bool                           `json:"has_more"`
 	EstimateReferences        []MoneyPolicyEstimateReference `json:"estimate_references"`
 	EstimateReferenceCount    int                            `json:"estimate_reference_count"`

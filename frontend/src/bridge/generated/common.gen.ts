@@ -865,6 +865,7 @@ export interface MoneyPolicySummary {
   readonly valued_attempts: number;
   readonly no_effect_attempts: number;
   readonly gaps: readonly MoneyPolicyGap[];
+  readonly unpriced_reasons?: readonly string[];
   readonly has_more: boolean;
   readonly estimate_references: readonly MoneyPolicyEstimateReference[];
   readonly estimate_reference_count: number;
@@ -1052,6 +1053,7 @@ export interface PlanCreditProjection {
   readonly currency: string;
   readonly attempt_count: number;
   readonly unpriced_attempts: number;
+  readonly unpriced_reasons?: readonly string[];
   readonly coverage: PlanCreditCoverage;
   readonly state: PlanCreditState;
   readonly reason?: string;

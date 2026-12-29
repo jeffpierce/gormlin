@@ -3,11 +3,11 @@ import type { HostClient } from '../bridge/client';
 import { requestLimitScopeKey } from '../bridge/configClient';
 import type { ConfigView, MoneyLimitRule, RequestTarget } from '../bridge/configClient';
 import type { MoneyPolicyQuery, MoneyPolicySummary } from '../bridge/generated/moneyPolicy.gen';
-import { isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
+import { compareMoneyDecimals, isFiniteMoneyDecimal } from '../bridge/moneyDecimal';
 import { adminErrorText } from './adminErrorText';
 import { billingClassWord, requestTargetScope } from './requestTargetWords';
 import { CeilingPeriodField, MeasuredPeriod, periodField } from './CeilingPeriodField';
-import { repeatsText, unpricedText } from '../control-plane/ceilingPeriod';
+import { missingCostText, repeatsText, STILL_SENDS } from '../control-plane/ceilingPeriod';
 
 interface Draft { policyId: string; enabled: boolean; amount: string; currency: string; windowStart: string; windowEnd: string; period: string }
 interface Props {
@@ -24,6 +24,7 @@ const draftFor = (rule?: MoneyLimitRule): Draft => rule ? {
   policyId: rule.policy_id, enabled: rule.enabled, amount: rule.limit_amount, currency: rule.currency,
   windowStart: inputDate(rule.window_start), windowEnd: inputDate(rule.window_end), period: rule.period ?? '',
 } : { policyId: crypto.randomUUID(), enabled: false, amount: '', currency: '', windowStart: '', windowEnd: '', period: '' };
+const measureQuery = (rule: MoneyLimitRule): MoneyPolicyQuery => ({ scope: rule.scope as MoneyPolicyQuery['scope'], window_start: rule.window_start, window_end: rule.window_end, currency: rule.currency, ...periodField(rule.period) });
 const errorText = (error: unknown) => adminErrorText(error, 'The estimated-money policy host reply was unavailable.');
 
 export function MoneyPolicyPanel({ client, config, target, rules, reload, onError, onStatus }: Props) {
@@ -36,6 +37,9 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
   // The host says which lanes are priced per token (metered, and Ollama's cloud plan); only those have spend to show.
   const summaryIsMetered = summary !== null && target.priced_per_token;
   const summaryIsNonMetered = summary !== null && !target.priced_per_token && (summary.scope.intended_class === 'local' || summary.scope.intended_class === 'subscription');
+  const missing = summary ? missingCostText(summary) : undefined;
+  const reached = summary !== null && isFiniteMoneyDecimal(summary.valued_subtotal) && selectedRule !== undefined
+    && compareMoneyDecimals(summary.valued_subtotal, selectedRule.limit_amount) >= 0;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const targetKey = requestLimitScopeKey(target.scope);
 
@@ -45,6 +49,14 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
     const next = draftFor(rules.find((item) => item.policy_id === id));
     setDraft(next); setSaved(next); setSummary(null);
   }, [targetKey, rules]);
+
+  // A saved limit says at once what it counts and which costs are missing.
+  useEffect(() => {
+    if (!selectedRule) return undefined;
+    let current = true;
+    void client.moneyPolicySummary(measureQuery(selectedRule)).then((next) => { if (current) setSummary(next); }, (error: unknown) => { if (current) onError(errorText(error)); });
+    return () => { current = false; };
+  }, [client, selectedRule]);
 
   const chooseRule = (id: string) => {
     setSelected(id); const next = draftFor(rules.find((item) => item.policy_id === id));
@@ -73,7 +85,7 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
     if (!selectedRule) { onError('Save an estimated-money window before refreshing its measurement.'); return; }
     setBusy(true); onError(null);
     try {
-      setSummary(await client.moneyPolicySummary({ scope: selectedRule.scope as MoneyPolicyQuery['scope'], window_start: selectedRule.window_start, window_end: selectedRule.window_end, currency: selectedRule.currency, ...periodField(selectedRule.period) }));
+      setSummary(await client.moneyPolicySummary(measureQuery(selectedRule)));
       onStatus('Estimated API cost refreshed.');
     } catch (error) { setSummary(null); onError(errorText(error)); }
     finally { setBusy(false); }
@@ -96,6 +108,6 @@ export function MoneyPolicyPanel({ client, config, target, rules, reload, onErro
     </div>
     <div className="requestPolicy__actions"><button type="button" onClick={() => void save()} disabled={busy || !dirty}>Save estimated-money limit</button><button type="button" onClick={() => void refresh()} disabled={busy || !selectedRule}>Refresh estimated API cost</button></div>
     {selectedRule && dirty && <p className="requestPolicy__saved">Saved: {selectedRule.enabled ? 'enabled' : 'disabled'}, {selectedRule.limit_amount} {selectedRule.currency}, {repeatsText(selectedRule.period)}, {inputDate(selectedRule.window_start).replace('T', ' ')} UTC to {inputDate(selectedRule.window_end).replace('T', ' ')} UTC.</p>}
-    {summary && <div className="requestPolicy__counts"><h3>Estimated API cost</h3>{summaryIsMetered ? <><dl><div><dt>Valued amount</dt><dd>{summary.complete ? summary.amount : `at least ${summary.valued_subtotal}`} {summary.currency}</dd></div><MeasuredPeriod summary={summary} /><div><dt>Coverage</dt><dd>{summary.complete ? 'Complete' : 'Incomplete'}</dd></div><div><dt>Attempts with a cost</dt><dd>{summary.valued_attempts}</dd></div><div><dt>Attempts with no cost</dt><dd>{summary.no_effect_attempts}</dd></div></dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · {summary.scanned_attempts} attempts checked{summary.has_more ? ' · more are still to be checked' : ''}</p>{unpricedText(summary.gaps) && <p>{unpricedText(summary.gaps)}.</p>}</> : <><p>{summaryIsNonMetered ? `Not applicable to ${billingClassWord(summary.scope.intended_class).toLowerCase()} work.` : 'Unavailable for this billing class.'}</p><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}</p></>}</div>}
+    {summary && <div className="requestPolicy__counts"><h3>Estimated API cost</h3>{summaryIsMetered ? <><dl><div><dt>Valued amount</dt><dd>{summary.complete ? summary.amount : `at least ${summary.valued_subtotal}`} {summary.currency}</dd></div><MeasuredPeriod summary={summary} /><div><dt>Coverage</dt><dd>{summary.complete ? 'Complete' : 'Incomplete'}</dd></div><div><dt>Attempts with a cost</dt><dd>{summary.valued_attempts}</dd></div><div><dt>Attempts with no cost</dt><dd>{summary.no_effect_attempts}</dd></div></dl><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of} · {summary.scanned_attempts} attempts checked{summary.has_more ? ' · more are still to be checked' : ''}</p>{missing && <p>Missing: {missing}.{selectedRule?.enabled && !reached ? ` ${STILL_SENDS}` : ''}</p>}</> : <><p>{summaryIsNonMetered ? `Not applicable to ${billingClassWord(summary.scope.intended_class).toLowerCase()} work.` : 'Unavailable for this billing class.'}</p><p>UTC {summary.window_start} to {summary.window_end} · as of {summary.as_of}</p></>}</div>}
   </div>;
 }

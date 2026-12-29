@@ -1,3 +1,5 @@
+import { costGapText } from '../usage/costGapText';
+
 /** How often a saved ceiling starts counting again: '' is once over its whole window. The host decides which period a moment falls in. */
 export const CEILING_PERIODS: readonly { readonly value: string; readonly label: string }[] = [
   { value: '', label: 'Once, over the whole window' },
@@ -43,15 +45,17 @@ export function withPeriod(value: string, period: string | undefined): string {
   return label ? `${value} / ${label}` : value;
 }
 
-/**
- * What a money summary's gaps say about recorded requests the host could not price (its 'valuation_' gaps),
- * or undefined when there are none. They are named, never counted as free. Other gaps (a request still
- * running, more requests to check) are not about prices.
- */
-export function unpricedText(gaps: readonly { readonly reason: string; readonly attempt_count: number }[]): string | undefined {
-  const n = gaps.filter((gap) => gap.reason.startsWith('valuation_')).reduce((total, gap) => total + gap.attempt_count, 0);
-  return n > 0 ? `${n} request${n === 1 ? '' : 's'} could not be priced, so the amount may be low` : undefined;
+/** What a money measurement leaves out, in words; undefined when it is complete. Nothing left out is counted as free. */
+export function missingCostText(summary: { readonly complete: boolean; readonly has_more: boolean; readonly unpriced_reasons?: readonly string[];
+  readonly gaps: readonly { readonly reason: string }[] }): string | undefined {
+  if (summary.complete) return undefined;
+  const reasons = [costGapText(summary.unpriced_reasons), summary.gaps.some((gap) => gap.reason === 'possible_effect_attempt_open') ? 'a request is still running' : '',
+    summary.has_more ? 'more requests are still to be checked' : ''].filter(Boolean);
+  return reasons.join('; ') || 'some requests could not be measured';
 }
+
+/** Said on a money limit whose measurement leaves costs out and that is not reached. */
+export const STILL_SENDS = 'Requests still go out until the known costs reach the limit.';
 
 /** The usage bar's fill class for a lane, from its billing class: the same colours the usage page uses. */
 export const LANE_FILL: Readonly<Record<string, string>> = { local: 'is-local', subscription: 'is-subscription', 'metered-api': 'is-metered' };

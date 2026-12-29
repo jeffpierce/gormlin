@@ -74,14 +74,16 @@ type GoalIdentityAccounting struct {
 }
 
 type GoalSpendAccounting struct {
-	Kind           string     `json:"kind"`
-	VendorIDs      []string   `json:"vendor_ids,omitempty"`
-	Currency       string     `json:"currency,omitempty"`
-	ValuedSubtotal *string    `json:"valued_subtotal,omitempty"`
-	Amount         *string    `json:"amount,omitempty"`
-	Coverage       string     `json:"coverage"`
-	Reason         string     `json:"reason,omitempty"`
-	EstimateIDs    []OpaqueID `json:"estimate_ids"`
+	Kind           string   `json:"kind"`
+	VendorIDs      []string `json:"vendor_ids,omitempty"`
+	Currency       string   `json:"currency,omitempty"`
+	ValuedSubtotal *string  `json:"valued_subtotal,omitempty"`
+	Amount         *string  `json:"amount,omitempty"`
+	Coverage       string   `json:"coverage"`
+	Reason         string   `json:"reason,omitempty"`
+	// UnpricedReasons says what ValuedSubtotal leaves out, as codes.
+	UnpricedReasons []string   `json:"unpriced_reasons,omitempty"`
+	EstimateIDs     []OpaqueID `json:"estimate_ids"`
 }
 
 type GoalEfficiencyAccounting struct {

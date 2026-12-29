@@ -63,6 +63,7 @@ func (s *Store) valueMoneyPolicyCapture(ctx context.Context, captured moneyPolic
 		}
 		byID[valuation.AttemptID] = valuation
 	}
+	reasons := make(map[string]bool)
 	sum := exactMoneySum{units: new(big.Int)}
 	refs := make([]seam.MoneyPolicyEstimateReference, 0, len(captured.views))
 	for _, view := range captured.views {
@@ -75,6 +76,11 @@ func (s *Store) valueMoneyPolicyCapture(ctx context.Context, captured moneyPolic
 			continue
 		}
 		item, ok := byID[id]
+		if view.FinishedAt != nil { // a running request is a gap of its own
+			for _, reason := range seam.UnpricedReasons(item) {
+				reasons[reason] = true
+			}
+		}
 		if !ok || item.State != seam.UsageValuationEstimated || item.Estimate == nil {
 			addMoneyPolicyGap(gaps, moneyValuationGapReason(item), id)
 			continue
@@ -92,6 +98,10 @@ func (s *Store) valueMoneyPolicyCapture(ctx context.Context, captured moneyPolic
 		}
 		refs = append(refs, seam.MoneyPolicyEstimateReference{AttemptID: id, EstimateID: estimate.EstimateID,
 			SnapshotID: estimate.SnapshotID, MeasurementFingerprint: item.MeasurementFingerprint})
+		if estimate.Currency == nil && estimate.Coverage == "unpriced" {
+			addMoneyPolicyGap(gaps, "valuation_unpriced", id)
+			continue
+		}
 		if estimate.Currency == nil || *estimate.Currency != captured.summary.Currency {
 			addMoneyPolicyGap(gaps, "estimate_currency_mismatch", id)
 			continue
@@ -106,10 +116,6 @@ func (s *Store) valueMoneyPolicyCapture(ctx context.Context, captured moneyPolic
 			amount = *estimate.Amount
 		case "partial":
 			subtotal := estimate.ValuedSubtotal
-			if subtotal == nil && estimate.RateSource == recordedRateSource {
-				// A usage line records a partly priced request's valued subtotal as its amount (costOf).
-				subtotal = estimate.Amount
-			}
 			if subtotal == nil || !seam.ValidMoneyAmount(*subtotal) {
 				addMoneyPolicyGap(gaps, "partial_valuation_unavailable", id)
 				continue
@@ -146,6 +152,10 @@ func (s *Store) valueMoneyPolicyCapture(ctx context.Context, captured moneyPolic
 	}
 	out.EstimateReferences = refs
 	out.Gaps = finishMoneyPolicyGaps(gaps)
+	for reason := range reasons {
+		out.UnpricedReasons = append(out.UnpricedReasons, reason)
+	}
+	sort.Strings(out.UnpricedReasons)
 	out.Complete = !out.HasMore && len(out.Gaps) == 0
 	if out.Complete {
 		amount := out.ValuedSubtotal
