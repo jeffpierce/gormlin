@@ -1,0 +1,39 @@
+name: win-build
+on:
+  push:
+    branches: [scratch/win-build]
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dd4e59a4cd63cd8848a77584ed0e655020814120
+          fetch-depth: 0
+      - id: go
+        uses: ./.github/actions/go
+        with:
+          go: pinned
+      - name: Build (tools/build.ps1)
+        shell: pwsh
+        run: |
+          $exe = "$PWD\dist\ci\gormlin.exe"
+          pwsh -NoProfile -File tools/build.ps1 -OutputPath $exe
+          if ($LASTEXITCODE -ne 0) { throw "build failed: $LASTEXITCODE" }
+          & $exe --version
+          Get-FileHash dist/ci/gormlin.exe, dist/ci/gormlin.dll, dist/ci/cef/gormlin-go.dll, dist/ci/cef/libcef.dll | Format-List Path, Hash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gormlin-windows
+          path: |
+            dist/ci/gormlin.exe
+            dist/ci/gormlin.dll
+            dist/ci/cef/gormlin-go.dll
+            dist/ci/cef/libcef.dll
+            dist/ci/build.log
+          if-no-files-found: error
