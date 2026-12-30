@@ -1,0 +1,71 @@
+name: usage-memory-and-reads
+on: push
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go
+        with: {go: pinned}
+      - name: Build both revisions and the readout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=$PWD.Path
+          $temp=$env:RUNNER_TEMP
+          foreach ($side in 'main','branch') {
+            $rev=if($side -eq 'main') { 'd4d5ad73281d3a6fcd0e7631e7c381fa9da9c500' } else { 'HEAD^' }
+            git worktree add --detach "$temp/src-$side" $rev
+            if ($LASTEXITCODE) { throw 'checkout' }
+            Push-Location "$temp/src-$side"
+            git log -1 --oneline
+            pwsh -NoProfile -File tools/build.ps1 -OutputPath "$PWD/dist/ci/gormlin.exe"
+            if ($LASTEXITCODE) { throw 'build' }
+            Copy-Item "$root/proof/totals.go" readout.go
+            if ($side -eq "branch") { (Get-Content readout.go -Raw).Replace("s.SetMoneyPolicyValuator(val.ValueCapturedAttempts)","s.SetMoneyPolicyValuator(val)") | Set-Content readout.go }
+            "package bridge`nvar ProofValue=buildUsageWindowValuation`nvar ProofPlan=projectedPlanCredit" | Set-Content internal/bridge/readout.go
+            go build -o "$temp/readout-$side.exe" readout.go
+            if ($LASTEXITCODE) { throw 'readout' }
+            Pop-Location
+          }
+      - name: Existing checks
+        shell: pwsh
+        run: |
+          Set-Location "$env:RUNNER_TEMP/src-branch"
+          go test ./internal/usage ./internal/usagelog ./internal/usagevaluation ./internal/filestore ./internal/contextwindow ./internal/goalruntime
+      - name: Generate one data set and copy it to two empty profiles
+        run: python proof/seed.py "$env:RUNNER_TEMP"
+      - name: First and warm start per revision
+        shell: pwsh
+        run: ./proof/measure.ps1
+      - name: Compare every day and group, graph, budget, count, time and spend
+        shell: pwsh
+        run: |
+          $temp=$env:RUNNER_TEMP
+          $date=Get-Content "$temp/date"
+          foreach ($side in 'main','branch') {
+            foreach ($sample in "empty","today") {
+              & "$temp/readout-$side.exe" "$temp/$sample"
+              if ($LASTEXITCODE) {throw "memory"}
+            }
+            & "$temp/readout-$side.exe" "$temp/$side" $date "$temp/out/$side.json"
+            if ($LASTEXITCODE) {throw 'totals'}
+            foreach ($mode in 'live','restart') {
+              & "$temp/readout-$side.exe" "$temp/midnight-$side" $mode "$temp/out/$side-$mode.json"
+              if ($LASTEXITCODE) {throw $mode}
+            }
+          }
+          python proof/compare.py "$temp/out"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: usage-proof
+          path: ${{ runner.temp }}/out
+          retention-days: 14
