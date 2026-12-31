@@ -45,14 +45,13 @@ func attachmentObjectLimit(limit int64) int64 {
 	return objects.MaxAttachmentSize
 }
 
-// openVerifiedAttachment never trusts a digest-shaped path without checking bytes.
-func openVerifiedAttachment(ctx context.Context, r ImageObjectReader, ref objects.Ref) (*os.File, error) {
-	r = attachmentReader(r)
-	store, ok := r.(interface {
-		OpenVerified(context.Context, objects.Ref) (*os.File, error)
+// openStableAttachment checks object identity and size, not its digest again.
+func openStableAttachment(ctx context.Context, r ImageObjectReader, ref objects.Ref) (*os.File, func() error, error) {
+	store, ok := attachmentReader(r).(interface {
+		OpenStable(context.Context, objects.Ref) (*os.File, func() error, error)
 	})
 	if !ok {
-		return nil, fmt.Errorf("verified attachment file unavailable from object reader")
+		return nil, nil, fmt.Errorf("bounded attachment file unavailable from object reader")
 	}
-	return store.OpenVerified(ctx, ref)
+	return store.OpenStable(ctx, ref)
 }

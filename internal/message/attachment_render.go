@@ -63,20 +63,11 @@ func (m *documentMaterializer) localCopy(b seam.ContentBlock, ref objects.Ref, r
 	case localReasonBinary:
 		detail = "its bytes are not UTF-8 text, so they are not copied into the message"
 	}
-	local := "not verified or not provided; use the virtual path"
-	if reason != localReasonBudget {
-		file, err := openVerifiedAttachment(m.ctx, m.reader, ref)
-		if err == nil {
-			file.Close()
-			if path, pathErr := m.localPath(ref); pathErr == nil {
-				local = path
-			} else {
-				err = pathErr
-			}
-		}
-		if err != nil && m.log != nil {
-			m.log.Info("message: attachment local path unavailable", "filename", boundedName(b.Filename), "digest", ref.Digest, "cause", err.Error())
-		}
+	local := "not provided; use the virtual path"
+	if path, err := m.localPath(ref); err == nil {
+		local = path
+	} else if m.log != nil {
+		m.log.Info("message: attachment local path unavailable", "filename", boundedName(b.Filename), "digest", ref.Digest, "cause", err.Error())
 	}
 	text := fmt.Sprintf("\n[Attached file %q (%s, %d bytes) local delivery: %s.\n"+
 		"Local copy: %s\n"+
@@ -92,7 +83,7 @@ func (m *documentMaterializer) localCopy(b seam.ContentBlock, ref objects.Ref, r
 // agent can copy-edit a zipped site without unpacking anything first. It never
 // reads the whole archive just to list it, and it is bounded by zipPreview.
 func (m *documentMaterializer) archivePreview(b seam.ContentBlock, ref objects.Ref) string {
-	file, err := openVerifiedAttachment(m.ctx, m.reader, ref)
+	file, check, err := openStableAttachment(m.ctx, m.reader, ref)
 	if err != nil {
 		if m.log != nil {
 			m.log.Warn("message: archive preview unavailable", "digest", ref.Digest, "cause", err.Error())
@@ -101,6 +92,15 @@ func (m *documentMaterializer) archivePreview(b seam.ContentBlock, ref objects.R
 	}
 	defer file.Close()
 	preview := zipPreview(m.ctx, file, ref.Size)
+	if err := check(); err != nil {
+		if m.log != nil {
+			m.log.Warn("message: archive preview unavailable", "digest", ref.Digest, "cause", err.Error())
+		}
+		return fmt.Sprintf("\n[Archive preview unavailable: %s.]\n", err.Error())
+	}
+	if m.log != nil {
+		m.log.Debug("message: archive preview read", "digest", ref.Digest, "integrity", "immutable_put_identity_size", "digest_rescanned", false)
+	}
 	if strings.TrimSpace(preview) == "" {
 		return "\n[Archive preview: the archive listed no readable entries.]\n"
 	}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 
@@ -213,8 +214,10 @@ func (s *attachmentAccessSet) read(ctx context.Context, digest string, offset, l
 // large document is never held in memory. The caller's store is copied, never
 // changed.
 func (s *attachmentAccessSet) bytesAt(ctx context.Context, ref objects.Ref, start, length int) ([]byte, error) {
-	if _, ok := attachmentPathStore(s.reader); ok {
-		file, err := openVerifiedAttachment(ctx, s.reader, ref)
+	if _, ok := s.reader.(interface {
+		OpenStable(context.Context, objects.Ref) (*os.File, func() error, error)
+	}); ok {
+		file, check, err := openStableAttachment(ctx, s.reader, ref)
 		if err != nil {
 			return nil, err
 		}
@@ -226,6 +229,9 @@ func (s *attachmentAccessSet) bytesAt(ctx context.Context, ref objects.Ref, star
 		}
 		if read != length {
 			return nil, fmt.Errorf("read %d bytes of %d at offset %d", read, length, start)
+		}
+		if err := check(); err != nil {
+			return nil, err
 		}
 		return data, nil
 	}
@@ -241,27 +247,6 @@ func (s *attachmentAccessSet) bytesAt(ctx context.Context, ref objects.Ref, star
 		return nil, fmt.Errorf("saved object digest does not match attachment")
 	}
 	return data[start : start+length], nil
-}
-
-// attachmentPathStore copies the resolver as a filesystem store whose per-store
-// bound is the document limit, so a 128 MiB reference is valid.
-func attachmentPathStore(reader ImageObjectReader) (objects.Store, bool) {
-	var store objects.Store
-	switch typed := reader.(type) {
-	case objects.Store:
-		store = typed
-	case *objects.Store:
-		if typed == nil {
-			return objects.Store{}, false
-		}
-		store = *typed
-	default:
-		return objects.Store{}, false
-	}
-	if store.Limit < objects.MaxAttachmentSize {
-		store.Limit = objects.MaxAttachmentSize
-	}
-	return store, true
 }
 
 // attachmentRange clamps one read to the document. An empty tail (offset at the

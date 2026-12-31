@@ -193,7 +193,10 @@ func (s attachDocsSet) requireNote(t *testing.T, block seam.ContentBlock, file a
 	if err != nil {
 		t.Fatalf("%s: object path: %v", file.name, err)
 	}
-	wants = append(wants, path, filepath.ToSlash(path), "attachment:"+file.ref.Digest, strconv.FormatInt(file.ref.Size, 10))
+	if !strings.Contains(text, path) && !strings.Contains(text, filepath.ToSlash(path)) {
+		t.Fatalf("%s: local note missing object path %q: %s", file.name, path, text)
+	}
+	wants = append(wants, "attachment:"+file.ref.Digest, strconv.FormatInt(file.ref.Size, 10))
 	for _, want := range wants {
 		if !strings.Contains(text, want) {
 			t.Fatalf("%s: local note is missing %q:\n%s", file.name, want, text)

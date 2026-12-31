@@ -93,60 +93,90 @@ func (r *contextReader) Read(p []byte) (int, error) {
 	return r.reader.Read(p)
 }
 
-// OpenVerified opens the stored object without retaining its bytes and verifies
-// its digest before returning the positioned file. The caller must close it.
-func (s Store) OpenVerified(ctx context.Context, ref Ref) (*os.File, error) {
+// OpenStable opens an immutable object for bounded reads without rehashing it.
+// The caller must run check after reading and close the file. Put verifies the
+// digest; identity, size and modification time guard each individual read.
+func (s Store) OpenStable(ctx context.Context, ref Ref) (*os.File, func() error, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if err := checkContext(ctx, "read"); err != nil {
+		return nil, nil, err
+	}
 	path, err := s.Path(ref)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// Refuse symlinks in the store tree, including the leaf.
-	for p := path; ; p = filepath.Dir(p) {
-		info, e := os.Lstat(p)
-		if e != nil {
-			return nil, failure("read", CodeIO, e)
+	inspect := func() (os.FileInfo, error) {
+		var leaf os.FileInfo
+		for p := path; ; p = filepath.Dir(p) {
+			info, e := os.Lstat(p)
+			if e != nil {
+				code := CodeIO
+				if errors.Is(e, os.ErrNotExist) {
+					code = CodeMissing
+				}
+				return nil, failure("read", code, e)
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				return nil, failure("read", CodeCorrupt, nil)
+			}
+			if p == path {
+				leaf = info
+			}
+			if p == filepath.Clean(s.Root) {
+				break
+			}
+			if filepath.Dir(p) == p {
+				return nil, failure("read", CodeInvalid, nil)
+			}
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		if !leaf.Mode().IsRegular() || leaf.Size() != ref.Size {
 			return nil, failure("read", CodeCorrupt, nil)
 		}
-		if p == filepath.Clean(s.Root) {
-			break
-		}
-		if filepath.Dir(p) == p {
-			return nil, failure("read", CodeInvalid, nil)
-		}
+		return leaf, nil
 	}
-	before, err := os.Lstat(path)
+	before, err := inspect()
 	if err != nil {
-		return nil, failure("read", CodeIO, err)
-	}
-	if !before.Mode().IsRegular() {
-		return nil, failure("read", CodeCorrupt, nil)
+		return nil, nil, err
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, failure("read", CodeIO, err)
+		code := CodeIO
+		if errors.Is(err, os.ErrNotExist) {
+			code = CodeMissing
+		}
+		return nil, nil, failure("read", code, err)
 	}
-	fail := func(e error) (*os.File, error) { f.Close(); return nil, e }
 	opened, err := f.Stat()
 	if err != nil {
-		return fail(failure("read", CodeIO, err))
+		f.Close()
+		return nil, nil, failure("read", CodeIO, err)
 	}
-	if !os.SameFile(before, opened) {
-		return fail(failure("read", CodeCorrupt, nil))
+	if !opened.Mode().IsRegular() || opened.Size() != ref.Size || !os.SameFile(before, opened) || !before.ModTime().Equal(opened.ModTime()) {
+		f.Close()
+		return nil, nil, failure("read", CodeCorrupt, nil)
 	}
-	if _, err = readVerified(ctx, f, ref, false, s.maxSize()); err != nil {
-		return fail(err)
+	check := func() error {
+		if err := checkContext(ctx, "read"); err != nil {
+			return err
+		}
+		after, err := inspect()
+		if err != nil {
+			return err
+		}
+		current, err := f.Stat()
+		if err != nil {
+			return failure("read", CodeIO, err)
+		}
+		if !current.Mode().IsRegular() || current.Size() != ref.Size || !os.SameFile(opened, current) || !os.SameFile(opened, after) || !opened.ModTime().Equal(current.ModTime()) || !opened.ModTime().Equal(after.ModTime()) {
+			return failure("read", CodeCorrupt, nil)
+		}
+		return nil
 	}
-	after, err := os.Lstat(path)
-	if err != nil || !os.SameFile(opened, after) || !after.Mode().IsRegular() || after.Size() != opened.Size() || !after.ModTime().Equal(opened.ModTime()) {
-		return fail(failure("read", CodeCorrupt, err))
+	if err := check(); err != nil {
+		f.Close()
+		return nil, nil, err
 	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		return fail(failure("read", CodeIO, err))
-	}
-	return f, nil
+	return f, check, nil
 }
