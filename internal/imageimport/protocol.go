@@ -15,7 +15,7 @@ const (
 	// The same 128 MiB is objects.MaxAttachmentSize, the Limit of the document
 	// store copy below. It stays untyped because internal/fileopen compares it
 	// with a byte length.
-	MaxFileBytes  = 128 << 20
+	MaxFileBytes  = objects.MaxAttachmentSize
 	MaxChunkBytes = 256 * 1024
 )
 

@@ -1,9 +1,7 @@
 package imageimport
 
 import (
-	"archive/zip"
 	"bytes"
-	"io"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -41,20 +39,20 @@ var textTypes = map[string]string{
 var namedTypes = map[string]string{
 	// New Office: OOXML packages.
 	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-	".docm": "application/vnd.ms-word.document.macroEnabled.12",
+	".docm": "application/vnd.ms-word.document.macroenabled.12",
 	".dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
-	".dotm": "application/vnd.ms-word.template.macroEnabled.12",
+	".dotm": "application/vnd.ms-word.template.macroenabled.12",
 	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-	".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12",
-	".xlsb": "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+	".xlsm": "application/vnd.ms-excel.sheet.macroenabled.12",
+	".xlsb": "application/vnd.ms-excel.sheet.binary.macroenabled.12",
 	".xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
-	".xltm": "application/vnd.ms-excel.template.macroEnabled.12",
+	".xltm": "application/vnd.ms-excel.template.macroenabled.12",
 	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-	".pptm": "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+	".pptm": "application/vnd.ms-powerpoint.presentation.macroenabled.12",
 	".potx": "application/vnd.openxmlformats-officedocument.presentationml.template",
-	".potm": "application/vnd.ms-powerpoint.template.macroEnabled.12",
+	".potm": "application/vnd.ms-powerpoint.template.macroenabled.12",
 	".ppsx": "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
-	".ppsm": "application/vnd.ms-powerpoint.slideshow.macroEnabled.12",
+	".ppsm": "application/vnd.ms-powerpoint.slideshow.macroenabled.12",
 	// Old Office: OLE compound files.
 	".doc": "application/msword", ".dot": "application/msword", ".wiz": "application/msword",
 	".xls": "application/vnd.ms-excel", ".xlt": "application/vnd.ms-excel",
@@ -107,37 +105,31 @@ func classify(filename string, data []byte) (imageInfo, error) {
 	case detected == "application/pdf":
 		return documentInfo(filename, len(data), "pdf_bytes", "application/pdf"), nil
 	// RTF is ASCII but a document, not plain text.
-	case ext == ".rtf" || bytes.HasPrefix(data, []byte("{\\rtf")):
+	case bytes.HasPrefix(data, []byte("{\\rtf")):
 		return documentInfo(filename, len(data), "rtf", "application/rtf"), nil
 	}
-	// Text is decided by the bytes and only named by the extension. Valid UTF-8
-	// with no NUL is text; a known binary container is never text, even when its
-	// first bytes happen to decode as UTF-8.
+	// ZIP packages use a shared signature; only package extensions refine it.
+	// Never parse a central directory during classification.
+	if isZIP(data) {
+		if mediaType, ok := namedTypes[ext]; ok && zipNamedType(mediaType) {
+			return documentInfo(filename, len(data), "zip_name:"+ext, mediaType), nil
+		}
+		return documentInfo(filename, len(data), "zip_bytes", "application/zip"), nil
+	}
+	// A name can refine a recognized container, but cannot turn unrelated bytes
+	// into a provider-native document or media file.
+	if mediaType, ok := namedTypes[ext]; ok && nameMatchesBytes(ext, mediaType, detected, data) {
+		return documentInfo(filename, len(data), "matched_name:"+ext, mediaType), nil
+	}
+	if isMediaType(detected) {
+		return documentInfo(filename, len(data), "media_bytes", detected), nil
+	}
 	if !binaryContainer(detected) && utf8.Valid(data) && !containsNUL(data) {
 		mediaType := textTypes[ext]
 		if mediaType == "" {
 			mediaType = "text/plain"
 		}
 		return documentInfo(filename, len(data), "utf8_text", mediaType), nil
-	}
-	// Sound and video: the name pins the codec, because one container magic
-	// (EBML, RIFF, ISO base media) covers several types; a signature names a
-	// file whose own name says nothing.
-	if mediaType, ok := namedTypes[ext]; ok && isMediaType(mediaType) {
-		return documentInfo(filename, len(data), "media_name:"+ext, mediaType), nil
-	}
-	if isMediaType(detected) {
-		return documentInfo(filename, len(data), "media_bytes", detected), nil
-	}
-	if mediaType, ok := namedTypes[ext]; ok {
-		return documentInfo(filename, len(data), "name:"+ext, mediaType), nil
-	}
-	// An unnamed OOXML or OpenDocument package keeps its own type.
-	if isZIP(data) {
-		if mediaType := zipPackageType(data); mediaType != "" {
-			return documentInfo(filename, len(data), "zip_manifest", mediaType), nil
-		}
-		return documentInfo(filename, len(data), "zip_bytes", "application/zip"), nil
 	}
 	// An archive signature names the type when the name does not.
 	if mediaType, ok := sniffedContainers[detected]; ok {
@@ -210,73 +202,48 @@ func isZIP(data []byte) bool {
 		bytes.HasPrefix(data, []byte("PK\x07\x08"))
 }
 
-// zipPackageType reads an unnamed package's own manifest so a renamed .docx or
-// .odt keeps its real type instead of becoming a plain archive. Only the two
-// manifest entries are opened, each bounded, so nothing is extracted to disk.
-func zipPackageType(data []byte) string {
-	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return ""
-	}
-	for _, f := range r.File {
-		if f.Name != "mimetype" {
-			continue
-		}
-		b, ok := readZipEntry(f, 128)
-		if !ok {
-			continue
-		}
-		v := string(b)
-		switch {
-		case strings.Contains(v, "opendocument.spreadsheet"):
-			return namedTypes[".ods"]
-		case strings.Contains(v, "opendocument.presentation"):
-			return namedTypes[".odp"]
-		case strings.Contains(v, "opendocument.graphics"):
-			return namedTypes[".odg"]
-		case strings.Contains(v, "opendocument.text"):
-			return namedTypes[".odt"]
-		}
-	}
-	for _, f := range r.File {
-		if f.Name != "[Content_Types].xml" {
-			continue
-		}
-		b, ok := readZipEntry(f, 1<<20)
-		if !ok {
-			continue
-		}
-		v := strings.ToLower(string(b))
-		// The main part wins over an embedded chart workbook's default entry.
-		switch {
-		case strings.Contains(v, "/word/document.xml") && strings.Contains(v, "macroenabled"):
-			return namedTypes[".docm"]
-		case strings.Contains(v, "/word/document.xml"):
-			return namedTypes[".docx"]
-		case strings.Contains(v, "/ppt/presentation.xml") && strings.Contains(v, "macroenabled"):
-			return namedTypes[".pptm"]
-		case strings.Contains(v, "/ppt/presentation.xml"):
-			return namedTypes[".pptx"]
-		case strings.Contains(v, "/xl/workbook.xml") && strings.Contains(v, "macroenabled"):
-			return namedTypes[".xlsm"]
-		case strings.Contains(v, "/xl/workbook.xml"):
-			return namedTypes[".xlsx"]
-		}
-	}
-	return ""
+// zipNamedType restricts name-based refinement to ZIP-based packages.
+func zipNamedType(mediaType string) bool {
+	return mediaType == "application/zip" || mediaType == "application/epub+zip" ||
+		strings.HasPrefix(mediaType, "application/vnd.openxmlformats-officedocument.") ||
+		strings.HasPrefix(mediaType, "application/vnd.oasis.opendocument.") ||
+		strings.HasPrefix(mediaType, "application/vnd.apple.") ||
+		strings.Contains(mediaType, "macroenabled")
 }
 
-func readZipEntry(f *zip.File, limit int64) ([]byte, bool) {
-	rc, err := f.Open()
-	if err != nil {
-		return nil, false
+func nameMatchesBytes(ext, mediaType, detected string, data []byte) bool {
+	if bytes.HasPrefix(data, []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) {
+		return mediaType == "application/msword" || mediaType == "application/vnd.ms-excel" || mediaType == "application/vnd.ms-powerpoint"
 	}
-	defer rc.Close()
-	b, err := io.ReadAll(io.LimitReader(rc, limit))
-	if err != nil {
-		return nil, false
+	if mediaType == detected && detected != "application/octet-stream" {
+		return true
 	}
-	return b, true
+	// Families with shared container signatures need their filename to refine
+	// the subtype. These checks do not claim other binary formats as media.
+	switch {
+	case bytes.HasPrefix(data, []byte("RIFF")) && len(data) >= 12:
+		return (string(data[8:12]) == "WAVE" && mediaType == "audio/wav") ||
+			(string(data[8:12]) == "AVI " && mediaType == "video/x-msvideo")
+	case len(data) >= 12 && string(data[4:8]) == "ftyp":
+		return ext == ".mp4" || ext == ".m4v" || ext == ".m4a" || ext == ".mov" || ext == ".3gp"
+	case bytes.HasPrefix(data, []byte("\x1a\x45\xdf\xa3")):
+		return ext == ".webm" || ext == ".mkv"
+	case bytes.HasPrefix(data, []byte("\x30\x26\xb2\x75\x8e\x66\xcf\x11\xa6\xd9\x00\xaa\x00\x62\xce\x6c")):
+		return ext == ".wmv" || ext == ".wma"
+	case bytes.HasPrefix(data, []byte("ID3")):
+		return ext == ".mp3"
+	case bytes.HasPrefix(data, []byte("fLaC")):
+		return ext == ".flac"
+	case len(data) >= 12 && string(data[:4]) == "FORM" && (string(data[8:12]) == "AIFF" || string(data[8:12]) == "AIFC"):
+		return ext == ".aif" || ext == ".aiff"
+	case len(data) >= 2 && data[0] == 0xff && data[1]&0xf6 == 0xf0:
+		return ext == ".aac"
+	case len(data) >= 2 && data[0] == 0xff && data[1]&0xe0 == 0xe0 && data[1]&0x06 != 0:
+		return ext == ".mp3"
+	case bytes.HasPrefix(data, []byte("FLV\x01")):
+		return ext == ".flv"
+	}
+	return false
 }
 
 // isTIFF: content sniffing calls TIFF application/octet-stream.
