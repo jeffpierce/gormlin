@@ -40,8 +40,12 @@ type requestBuilder struct {
 	calls     map[seam.OpaqueID]seam.ToolCall
 	answered  map[seam.OpaqueID]bool
 	responses bool
-	binding   seam.BindingCoordinate
-	replay    reasoningReplay
+	// compat is a non-OpenAI host speaking the Chat Completions shape: it has
+	// no OpenAI file or audio part, so an attachment is refused rather than
+	// sent as a field it does not take.
+	compat  bool
+	binding seam.BindingCoordinate
+	replay  reasoningReplay
 	// route: the selected model's recorded facts; an earlier generated image
 	// replays as an input_image when they take images (request_generated_images.go).
 	route         *seam.RouteModelCoordinate
@@ -64,7 +68,7 @@ func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolD
 		return nil, reasoningReplay{}, err
 	}
 	b := requestBuilder{calls: make(map[seam.OpaqueID]seam.ToolCall), answered: make(map[seam.OpaqueID]bool),
-		responses: responsesModel, binding: req.Binding, route: req.RouteModel}
+		responses: responsesModel, compat: opts.Compat, binding: req.Binding, route: req.RouteModel}
 	if req.AgentDefinition != nil {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())})
 	}
@@ -178,7 +182,7 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 	}
 	current := wireMessage{Role: role}
 	flush := func() {
-		if !hasImagePart(current.Parts) && !hasFilePart(current.Parts) {
+		if !hasAttachmentPart(current.Parts) {
 			current.Parts = nil
 		}
 		if current.Content != "" || len(current.ToolCalls) > 0 || len(current.Parts) > 0 {
@@ -222,11 +226,14 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 				return err
 			}
 			current.Parts = append(current.Parts, wirePart{Type: "image", ImageURL: url})
-		case seam.ContentBlockDocument:
-			if b.binding.RouteTypeID != SubscriptionRouteType || role != "user" {
+		case seam.ContentBlockDocument, seam.ContentBlockAudio:
+			// An OpenAI route takes a user attachment as a native content part
+			// (attachmentPart in request_images.go); a compat host, and either
+			// endpoint's assistant content, take none.
+			if !b.sendsAttachment(role) {
 				return refuse("unsupported_content_block")
 			}
-			part, err := subscriptionFilePart(block)
+			part, err := attachmentPart(block)
 			if err != nil {
 				return err
 			}

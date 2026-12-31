@@ -17,9 +17,11 @@ const maxOpenAIImageBytes = 20_000_000
 // wirePart is the adapter-internal ordered user content. Image parts carry a
 // ready data URL; it is converted to the endpoint's wire shape at the edge.
 type wirePart struct {
-	Type     string `json:"type"` // "text" or "image"
+	Type     string `json:"type"` // "text", "image", "file" or "audio"
 	Text     string `json:"text,omitempty"`
 	ImageURL string `json:"image_url,omitempty"`
+	// FileData is a file part's data URL and an audio part's bare base64;
+	// Filename is the file's name and an audio part's format token (wav, mp3).
 	FileData string `json:"file_data,omitempty"`
 	Filename string `json:"filename,omitempty"`
 	// generated marks an earlier model-generated image sent back as user-side
@@ -119,12 +121,26 @@ func hasImagePart(parts []wirePart) bool {
 	return false
 }
 
+// hasAttachmentPart reports a message the endpoint renders as ordered content
+// parts: an attachment-only message must survive, not collapse to no message.
+func hasAttachmentPart(parts []wirePart) bool {
+	for _, p := range parts {
+		switch p.Type {
+		case "image", "file", "audio":
+			return true
+		}
+	}
+	return false
+}
+
 // responsesContent renders ordered parts as Responses input content.
 func responsesContent(parts []wirePart) []map[string]any {
 	out := make([]map[string]any, 0, len(parts))
 	for _, p := range parts {
 		if p.Type == "file" {
 			out = append(out, map[string]any{"type": "input_file", "file_data": p.FileData, "filename": p.Filename})
+		} else if p.Type == "audio" {
+			out = append(out, map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": p.FileData, "format": p.Filename}})
 		} else if p.Type == "image" {
 			out = append(out, map[string]any{"type": "input_image", "image_url": p.ImageURL})
 		} else if p.Text != "" {
@@ -134,22 +150,93 @@ func responsesContent(parts []wirePart) []map[string]any {
 	return out
 }
 
-// chatMessages rewrites messages carrying images with chat-completions content
-// parts; other messages are emitted unchanged.
+// openAIAttachmentRoute reports a route that takes an attached file as a
+// native OpenAI content part: the API route (input_file on Responses, a file
+// part on Chat Completions) and the subscription Responses route. A compat
+// host speaks the Chat Completions shape without taking one, so it is not one.
+func openAIAttachmentRoute(routeTypeID string) bool {
+	return routeTypeID == RouteType || routeTypeID == SubscriptionRouteType
+}
+
+// sendsAttachment reports a user turn whose route takes the file natively.
+func (b *requestBuilder) sendsAttachment(role string) bool {
+	return role == "user" && !b.compat && openAIAttachmentRoute(b.binding.RouteTypeID)
+}
+
+// attachmentPart renders one attached file as the ordered part its endpoint
+// takes: a document as a file part, audio as input_audio.
+func attachmentPart(block seam.ContentBlock) (wirePart, error) {
+	if block.Type == seam.ContentBlockAudio {
+		return audioInputPart(block)
+	}
+	return subscriptionFilePart(block)
+}
+
+// maxOpenAIAudioBytes matches the per-file bound the attachment path already
+// applies; the whole request body stays under the same 32 MiB bound.
+const maxOpenAIAudioBytes = 20_000_000
+
+// audioFormat names the format token OpenAI's input_audio takes, or false for
+// an audio type it does not take, so no invalid format is ever sent.
+func audioFormat(mediaType string) (string, bool) {
+	switch mediaType {
+	case "audio/wav", "audio/wave", "audio/x-wav":
+		return "wav", true
+	case "audio/mpeg", "audio/mp3", "audio/x-mpeg":
+		return "mp3", true
+	}
+	return "", false
+}
+
+// audioInputPart carries a hydrated audio block as input_audio: its bare base64
+// data and its format token.
+func audioInputPart(block seam.ContentBlock) (wirePart, error) {
+	format, ok := audioFormat(block.MediaType)
+	if !ok {
+		return wirePart{}, refuseDetail("file_type_unsupported", "audio media type "+strconv.Quote(block.MediaType)+" has no input_audio format")
+	}
+	var payload struct{ Encoding, Data string }
+	if len(block.Data) == 0 || json.Unmarshal(block.Data, &payload) != nil || payload.Encoding != "base64" || payload.Data == "" {
+		return wirePart{}, refuseDetail("file_data_invalid", "audio has no hydrated base64 data")
+	}
+	decoded, err := base64.StdEncoding.Strict().DecodeString(payload.Data)
+	if err != nil || len(decoded) == 0 {
+		return wirePart{}, refuseDetail("file_data_invalid", "hydrated audio base64 does not decode")
+	}
+	if len(decoded) > maxOpenAIAudioBytes {
+		return wirePart{}, refuseDetail("file_too_large", fmt.Sprintf("audio is %d bytes, over the %d byte limit", len(decoded), maxOpenAIAudioBytes))
+	}
+	if block.Size > 0 && int64(len(decoded)) != block.Size {
+		return wirePart{}, refuseDetail("file_data_invalid", fmt.Sprintf("decoded size %d does not match declared size %d", len(decoded), block.Size))
+	}
+	return wirePart{Type: "audio", FileData: payload.Data, Filename: format}, nil
+}
+
+// chatMessages rewrites messages carrying an attachment with Chat Completions
+// content parts; other messages are emitted unchanged. A file part is Chat's
+// nested file object, and an audio part is input_audio with its data and
+// format (no other part types are invented for a compat host).
 func chatMessages(messages []wireMessage) []any {
 	out := make([]any, 0, len(messages))
 	for _, m := range messages {
-		if !hasImagePart(m.Parts) {
+		if !hasAttachmentPart(m.Parts) {
 			m.Parts = nil
 			out = append(out, m)
 			continue
 		}
 		content := make([]map[string]any, 0, len(m.Parts))
 		for _, p := range m.Parts {
-			if p.Type == "image" {
+			switch p.Type {
+			case "image":
 				content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{"url": p.ImageURL}})
-			} else if p.Text != "" {
-				content = append(content, map[string]any{"type": "text", "text": p.Text})
+			case "file":
+				content = append(content, map[string]any{"type": "file", "file": map[string]any{"filename": p.Filename, "file_data": p.FileData}})
+			case "audio":
+				content = append(content, map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": p.FileData, "format": p.Filename}})
+			default:
+				if p.Text != "" {
+					content = append(content, map[string]any{"type": "text", "text": p.Text})
+				}
 			}
 		}
 		out = append(out, map[string]any{"role": m.Role, "content": content})
