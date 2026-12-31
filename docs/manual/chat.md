@@ -83,7 +83,7 @@ You can attach files three ways:
 You can attach any file type. What the model receives depends on the file and the selected service:
 
 - Images: PNG, JPEG, GIF and WebP. Anything else an image viewer opens (BMP, TIFF, ICO, AVIF, HEIC) is re-encoded into one of those. An image over 2000 pixels a side or 5 MB is scaled down to 2000 pixels on the long side at most, because Anthropic refuses larger ones in a chat with many pictures; an image is refused only when it cannot be opened, or is over 512 megapixels.
-- Gormlin sends readable UTF-8 text and source code as text. It sends files directly when the route supports them, for example PDFs, Office documents and spreadsheets on OpenAI Responses, or audio and video on Gemini.
+- Gormlin sends readable UTF-8 text and source code as text. That includes CSV, TSV and IIF files: when they fit, all rows go into the message, avoiding [OpenAI’s 1,000-row spreadsheet preview](https://developers.openai.com/api/docs/guides/file-inputs#how-spreadsheet-augmentation-works). Gormlin sends other files directly when the route supports them, for example PDFs, Word documents and Excel workbooks on OpenAI Responses, or audio and video on Gemini.
 - For a **ZIP**, Gormlin sends a list of entries and a preview of the text inside them, including nested files. The preview tells you what was left out. Gormlin does not extract the archive onto disk.
 - If a file cannot go directly to the model because of its format or the request size, Gormlin keeps the original on this machine and tells the model how to read it. An agent with `fs.read` can request the bytes in chunks. Those chunks become part of the conversation sent to the service. Without tools, the model can only use what was included in the message.
 

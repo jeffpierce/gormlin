@@ -2,7 +2,6 @@ package message
 
 import (
 	"fmt"
-	"path"
 	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -86,12 +85,9 @@ func isZIP(b seam.ContentBlock) bool {
 func isUnknownBinary(b seam.ContentBlock) bool { return b.MediaType == "application/octet-stream" }
 
 // textualAttachment reports media types whose bytes may be carried verbatim as
-// chat text: text/* and the known textual application formats. Delimited
-// spreadsheets are excluded because the routes that take them want the file.
+// chat text. Keep delimited text inline too: the Responses spreadsheet
+// reader only ingests the first 1,000 rows of a file.
 func textualAttachment(b seam.ContentBlock) bool {
-	if spreadsheetAttachment(b) {
-		return false
-	}
 	if strings.HasPrefix(b.MediaType, "text/") {
 		return true
 	}
@@ -103,24 +99,6 @@ func textualAttachment(b seam.ContentBlock) bool {
 	}
 	return strings.HasSuffix(b.MediaType, "+json") || strings.HasSuffix(b.MediaType, "+xml") ||
 		strings.HasSuffix(b.MediaType, "+yaml")
-}
-
-// spreadsheetAttachment reports the delimited text spreadsheets the provider
-// APIs take as native file input (CSV, TSV and QuickBooks IIF). The extension
-// decides an IIF, because a plain text type cannot tell it from prose.
-func spreadsheetAttachment(b seam.ContentBlock) bool {
-	switch b.MediaType {
-	case "text/csv", "text/tab-separated-values":
-		return true
-	}
-	if !strings.HasPrefix(b.MediaType, "text/") {
-		return false
-	}
-	switch strings.ToLower(path.Ext(b.Filename)) {
-	case ".csv", ".tsv", ".iif":
-		return true
-	}
-	return false
 }
 
 // admitAttachmentDocuments runs at send admission on the newest message: every

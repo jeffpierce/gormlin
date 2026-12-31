@@ -156,8 +156,6 @@ func attachmentDelivery(adapter seam.ProviderAdapter, req seam.DispatchRequest, 
 		return formText
 	case adapterSupportsFileInput(adapter, req, b) || (isPDF(b) && adapterSupportsPDFInput(adapter)):
 		return formNative
-	case spreadsheetAttachment(b):
-		return formText
 	default:
 		return formLocal
 	}
