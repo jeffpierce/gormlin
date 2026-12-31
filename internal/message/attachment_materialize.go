@@ -12,6 +12,10 @@ import (
 // detached history replay that keeps the newest attachments within the inline
 // budget.
 func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest) (seam.DispatchRequest, error) {
+	return a.materializeAttachmentDocumentsWithImages(ctx, adapter, req, 0, 0)
+}
+
+func (a *Authority) materializeAttachmentDocumentsWithImages(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest, imageBytes int64, imageCount int) (seam.DispatchRequest, error) {
 	reader := a.imageObjects
 	if reader != nil {
 		// An attachment may be far larger than an image: read it through the
@@ -23,19 +27,37 @@ func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter 
 	if _, err := m.request(req); err != nil {
 		return req, err
 	}
-	var kept int64
+	// Reserve space for image base64 and archive previews in the strictest
+	// provider body limit, with headroom for envelopes and other request data.
+	wireLeft := max(int64(30_000_000)-4*((imageBytes+2)/3)-4*int64(imageCount), 0)
+	inlineLeft, archiveLeft := int64(attachmentInlineBudget), int64(1<<20)
+	m.keep = make([]bool, len(m.sizes))
 	for i := len(m.sizes) - 1; i >= 0; i-- {
-		kept += m.sizes[i]
-		if kept > attachmentInlineBudget {
-			m.keepFrom = i + 1
-			break
+		if m.forms[i] == formArchive && m.sizes[i] <= archiveLeft && 6*m.sizes[i] <= wireLeft {
+			m.keep[i] = true
+			archiveLeft -= m.sizes[i]
+			wireLeft -= 6 * m.sizes[i]
 		}
 	}
-	if m.keepFrom > 0 && m.log != nil {
-		m.log.Info("message: older attachments delivered by local copy to keep the newest within budget",
-			"decision_point", "attachment_inline_budget", "inline_budget_bytes", attachmentInlineBudget,
-			"kept_attachments", len(m.sizes)-m.keepFrom, "local_attachments", m.keepFrom,
-			"reason", localReasonBudget)
+	for i := len(m.sizes) - 1; i >= 0; i-- {
+		size, form := m.sizes[i], m.forms[i]
+		if form == formArchive {
+			continue
+		}
+		wire := 4 * ((size + 2) / 3)
+		if form == formText {
+			wire = 6 * size // worst-case JSON escaping
+		}
+		if size <= inlineLeft && wire <= wireLeft {
+			m.keep[i] = true
+			inlineLeft -= size
+			wireLeft -= wire
+		}
+	}
+	if m.log != nil {
+		m.log.Info("message: attachment request budget planned", "decision_point", "attachment_inline_budget",
+			"image_bytes", imageBytes, "image_objects", imageCount, "inline_remaining_bytes", inlineLeft,
+			"archive_remaining_bytes", archiveLeft, "wire_remaining_bytes", wireLeft)
 	}
 	// The materializing walk starts its own ordinal count so the planning
 	// order above decides each block the same way.
@@ -88,7 +110,8 @@ type documentMaterializer struct {
 	log      *slog.Logger
 	planning bool    // size inline candidates only; change nothing
 	sizes    []int64 // planning: inline candidate sizes, oldest first
-	keepFrom int     // the oldest this many inline candidates go by local copy
+	forms    []attachmentForm
+	keep     []bool // independently selected newest-first candidates
 	ordinal  int
 }
 
@@ -170,13 +193,14 @@ func (m *documentMaterializer) block(b seam.ContentBlock) (seam.ContentBlock, er
 		if ordinal >= 0 {
 			size := b.Size
 			if form == formArchive {
-				size = zipPreviewMaxRendered
+				size = zipPreviewMaxRendered + 4096
 			}
 			m.sizes = append(m.sizes, size)
+			m.forms = append(m.forms, form)
 		}
 		return b, nil
 	}
-	if ordinal >= 0 && ordinal < m.keepFrom {
+	if ordinal >= 0 && !m.keep[ordinal] {
 		m.receipt(b, "local_copy", "reason", localReasonBudget, "ordinal", ordinal)
 		return m.localCopy(b, ref, localReasonBudget), nil
 	}
