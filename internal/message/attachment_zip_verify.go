@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"unicode/utf8"
 )
@@ -23,6 +24,17 @@ func readZipPreviewEntry(ctx context.Context, f *zip.File, budget int64) (prefix
 		}
 	}()
 	r := &zipContextReader{ctx: ctx, src: rc}
+	// archive/zip skips comparison when a descriptor-free entry declares
+	// CRC zero. Check that case ourselves without rereading the member.
+	if f.CRC32 == 0 && f.Flags&8 == 0 {
+		sum := crc32.NewIEEE()
+		r.src = io.TeeReader(rc, sum)
+		defer func() {
+			if complete && sum.Sum32() != f.CRC32 {
+				prefix, text, complete, err = nil, false, false, zip.ErrChecksum
+			}
+		}()
+	}
 	var buf [8192]byte
 	var carry []byte
 	text = true

@@ -117,6 +117,15 @@ func classify(filename string, data []byte) (imageInfo, error) {
 		}
 		return documentInfo(filename, len(data), "zip_bytes", "application/zip"), nil
 	}
+	// Short media signatures (notably ID3) also begin ordinary prose.
+	// Check text before accepting those signatures, even with a media suffix.
+	if !binaryContainer(detected) && utf8.Valid(data) && !containsNUL(data) {
+		mediaType := textTypes[ext]
+		if mediaType == "" {
+			mediaType = "text/plain"
+		}
+		return documentInfo(filename, len(data), "utf8_text", mediaType), nil
+	}
 	// A name can refine a recognized container, but cannot turn unrelated bytes
 	// into a provider-native document or media file.
 	if mediaType, ok := namedTypes[ext]; ok && nameMatchesBytes(ext, mediaType, detected, data) {
@@ -124,13 +133,6 @@ func classify(filename string, data []byte) (imageInfo, error) {
 	}
 	if isMediaType(detected) {
 		return documentInfo(filename, len(data), "media_bytes", detected), nil
-	}
-	if !binaryContainer(detected) && utf8.Valid(data) && !containsNUL(data) {
-		mediaType := textTypes[ext]
-		if mediaType == "" {
-			mediaType = "text/plain"
-		}
-		return documentInfo(filename, len(data), "utf8_text", mediaType), nil
 	}
 	// An archive signature names the type when the name does not.
 	if mediaType, ok := sniffedContainers[detected]; ok {

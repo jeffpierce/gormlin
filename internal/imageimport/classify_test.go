@@ -56,6 +56,7 @@ func TestClassifyDecidesFromBytesAndName(t *testing.T) {
 		{"csv", "rows.csv", []byte("name,qty\nbolt,4\n"), "text/csv", true},
 		{"iif", "invoice.iif", []byte("!TRNS\tDATE\tACCNT\nTRNS\t12/31/2026\tChecking\n"), "text/tab-separated-values", true},
 		{"json", "config.json", []byte(`{"debug":true}`), "application/json", true},
+		{"ID3 prose", "notes.txt", []byte("ID3 tag notes\n"), "text/plain", true},
 		{"nameless text", "notes", []byte("plain words\n"), "text/plain", true},
 		{"typescript source", "client.ts", []byte("export const port = 8080\n"), "text/typescript", true},
 		{"word document", "report.docx", docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", true},

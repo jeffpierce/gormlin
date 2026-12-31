@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 )
@@ -81,5 +82,25 @@ func TestZipPreviewCancellationDuringMember(t *testing.T) {
 	prefix, count, _, complete, err := readZipPreviewEntry(ctx, zr.File[0], zipPreviewMaxInflated)
 	if !errors.Is(err, context.Canceled) || complete || len(prefix) != 0 || count >= 1<<20 {
 		t.Errorf("cancellation: count=%d complete=%v prefix=%d err=%v", count, complete, len(prefix), err)
+	}
+}
+
+func TestZipPreviewRejectsZeroCRCWithoutDescriptor(t *testing.T) {
+	const marker = "corrupt zero CRC"
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.CreateRaw(&zip.FileHeader{Name: "bad.txt", Method: zip.Store, CompressedSize64: uint64(len(marker)), UncompressedSize64: uint64(len(marker))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.WriteString(w, marker); err != nil {
+		t.Fatal(err)
+	}
+	if err = zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	preview := zipPreview(context.Background(), bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if !strings.Contains(preview, "checksum") || strings.Contains(preview, marker) {
+		t.Fatalf("unchecked zero CRC: %s", preview)
 	}
 }

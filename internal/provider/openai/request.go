@@ -184,6 +184,10 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 	flush := func() {
 		if !hasAttachmentPart(current.Parts) {
 			current.Parts = nil
+		} else if b.responses {
+			// Both Responses encoders use Parts exclusively for multipart input.
+			// Do not count the same text twice against the prepared body limit.
+			current.Content = ""
 		}
 		if current.Content != "" || len(current.ToolCalls) > 0 || len(current.Parts) > 0 {
 			b.messages = append(b.messages, current)

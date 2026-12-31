@@ -39,6 +39,10 @@ func TestResponsesAPIPreservesAttachmentOrderInAMixedTurn(t *testing.T) {
 		hydratedDocument(t, "report.pdf", "application/pdf", "%PDF-1.7"),
 		seam.ContentBlock{Type: seam.ContentBlockText, Text: "with the numbers:"},
 		hydratedDocument(t, "numbers.csv", "text/csv", "quarter,revenue\nQ1,42\n"))
+	prepared, _, err := encodeRequest(req, nil)
+	if err != nil || bytes.Count(prepared, []byte("compare these:")) != 1 {
+		t.Fatalf("prepared multipart body must carry the text exactly once: %v", err)
+	}
 	parts := responsesContentParts(t, responsesBody(t, req), "user")
 	want := []struct{ kind, text, name string }{
 		{"input_text", "compare these:", ""},
