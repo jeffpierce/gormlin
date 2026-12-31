@@ -73,19 +73,48 @@ func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.Provi
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}
-	omitLarge := a.largeImagesToOmit(ctx, &plan.tally, keepFrom, delivery.manyImages)
-	req.HostTools = a.attachImageResultHydration(adapter, req, req.HostTools)
+	// First reserve the images that fit without documents. If attachments could
+	// cross the size threshold, settle their wire budget once, before trimming
+	// any more images. Only native files survive as document blocks; never
+	// promote a local PDF into space freed by this second trim.
+	t := &plan.tally
+	omitLarge := a.largeImagesToOmit(ctx, t, keepFrom, delivery.manyImages, 0)
+	view := req
+	plannedObjects := t.pinnedImages + len(t.replayed) - keepFrom - len(omitLarge)
+	prepareDocs := delivery.manyImages > 0 && plannedObjects > 0 && t.userDocuments > 0 &&
+		plannedObjects+t.userDocuments > delivery.manyImages
+	if prepareDocs {
+		bytes := t.pinnedBytes
+		for i := keepFrom; i < len(t.replayed); i++ {
+			if !omitLarge[i] {
+				bytes += t.replayed[i]
+			}
+		}
+		view, err = a.materializeAttachmentDocuments(ctx, adapter, req, bytes, plannedObjects)
+		if err != nil {
+			return req, imageReplayReport{}, err
+		}
+		native := len(detachedDocuments(&view))
+		if native > 0 {
+			omitLarge = a.largeImagesToOmit(ctx, t, keepFrom, delivery.manyImages, native)
+		}
+		a.imageLog(req).DebugContext(ctx, "message: counted native documents for image size limit",
+			"attachments", t.userDocuments, "native_documents", native, "many_images", delivery.manyImages, "omitted_large_images", len(omitLarge))
+	}
+	view.HostTools = a.attachImageResultHydration(adapter, req, req.HostTools)
 	h := &imageHydrator{ctx: ctx, reader: a.imageObjects, delivery: delivery, model: model, basis: basis,
-		limit: requestImageLimit, keepFrom: keepFrom, omitLarge: omitLarge, newest: newest,
+		limit: requestImageLimit, keepFrom: keepFrom, omitLarge: omitLarge, newest: newest, docsPrepared: prepareDocs,
 		toolNames: make(map[seam.OpaqueID]string), computerUsePlan: computerUsePlan}
-	hydrated, err := h.request(req)
+	hydrated, err := h.request(view)
 	h.logChildImages(ctx, a.imageLog(req), req.Command.OperationID)
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}
-	hydrated, err = a.materializeAttachmentDocuments(ctx, adapter, hydrated, h.tally.sentBytes, h.tally.sentObjects)
-	if err != nil {
-		return req, imageReplayReport{}, err
+	if !prepareDocs {
+		hydrated, err = a.materializeAttachmentDocuments(ctx, adapter, hydrated, h.tally.sentBytes, h.tally.sentObjects)
+		if err != nil {
+			return req, imageReplayReport{}, err
+		}
 	}
 	a.logGeneratedUnread(ctx, a.imageLog(req), req, h.generatedUnread)
 	a.observeImagesNotAccepted(ctx, req, h.tally, basis)
