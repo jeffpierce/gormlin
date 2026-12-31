@@ -59,6 +59,10 @@ func dispatchToolContextOn(parent context.Context, a *Authority, job *dispatchJo
 		CurrentAccess:  a.accessNow(job.op),
 		AcceptedOrigin: accepted, StandingAgentID: cmd.StandingAgentID, AcceptedAt: job.acceptedAt, OperationDone: ctx.Done(), EnterTool: a.enterTool(job.op), ParkForOperator: a.parkRunningTool(job.op), Sample: a.sampleDuringTurn(ctx, job),
 		LatestHumanInput: latestHumanInput, Writer: writer, PersonalPalaceDatabase: personalDatabase,
+		// ReadAttachment lets a tool read the actual bytes of a document this
+		// exact dispatch (command, inbox batch or replayed working turns)
+		// carried, by digest and bounded range (attachment_access.go).
+		ReadAttachment:                 a.attachmentAccess(job),
 		ExplicitPersonalPalaceDatabase: explicitPersonalDatabase, WorkspaceRoot: job.op.workspaceRoot,
 		GoalExecution: job.op.goalExecution, HumanSourceMessageID: goalHumanSource(job, latestHumanInput()),
 		GoalAuthority: a.goalCommands(), Admitted: job.admitted, ConversationTarget: seam.ConversationCoordinate{ConversationID: cmd.ConversationID,
