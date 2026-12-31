@@ -13,6 +13,7 @@ compact-in-place
 browser-download
 hidden-screenshot
 agent-typing
+subagent-click
 web-popups
 web-downloads
 quit-after-fetch

@@ -215,6 +215,7 @@ static int create_windowless(const unsigned short* url, int url_len,
   cef_browser_settings_t bs;
   cef_string_t u;
   cef_browser_t* browser;
+  cef_dictionary_value_t* extra = NULL;
   int handle, previous;
   shim_creation_begin();
   if (!p_cef_browser_host_create_browser_sync || !p_cef_request_context_create_context)
@@ -232,6 +233,10 @@ static int create_windowless(const unsigned short* url, int url_len,
     return 0;
   }
   shim_slot_get(handle)->context_kind = kind;
+  if (kind == SHIM_CONTEXT_AGENT && (extra = shim_webmcp_extra_or_fail(WEBMCP_KIND_AGENT, handle)) == NULL) {
+    context->base.base.release(&context->base.base);
+    return 0;
+  }
   memset(&wi, 0, sizeof(wi));
   wi.size = sizeof(wi);
   wi.runtime_style = CEF_RUNTIME_STYLE_ALLOY;
@@ -244,12 +249,12 @@ static int create_windowless(const unsigned short* url, int url_len,
   if (kind == SHIM_CONTEXT_AGENT) bs.background_color = 0xFFFFFFFFu; /* opaque white page background */
   shim_set_str(&u, url, url_len);
   cef_client_t* client=shim_lifecycle_client_for(g_fclient,handle,kind);
-  if(!client){context->base.base.release(&context->base.base);shim_table_free(handle);return 0;}
+  if(!client){if(extra)extra->base.release(&extra->base);context->base.base.release(&context->base.base);shim_table_free(handle);return 0;}
   previous = g_pending_handle;
   g_pending_handle = handle;
   /* CEF consumes the client and context transfer references. Any retained
    * browser/lifespan references now own the reservation's final release. */
-  browser = p_cef_browser_host_create_browser_sync(&wi, client, &u, &bs, NULL, context);
+  browser = p_cef_browser_host_create_browser_sync(&wi, client, &u, &bs, extra, context);
   g_fsites = NULL;
   g_pending_handle = previous;
   if (browser == NULL) {

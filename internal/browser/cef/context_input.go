@@ -26,7 +26,7 @@ func (h *Host) MouseMoveContext(ctx context.Context, handle Handle, x, y, mods i
 // together. Cancellation cannot strand the down event without its release.
 func (h *Host) ClickContext(ctx context.Context, handle Handle, x, y, button, count, mods int32) error {
 	spec := observedInputSpec{unit: "click", kind: observeClick, first: x, second: y, third: button}
-	return h.observeInput(ctx, handle, spec, func() error {
+	return h.observeInput(ctx, handle, spec, h.nativeInputDispatch(handle), func() error {
 		return h.sendClick(ctx, handle, x, y, button, count, mods)
 	})
 }

@@ -160,6 +160,10 @@ func (s *headlessSurface) MouseClick(ctx context.Context, x, y float64) error {
 	return s.session.Click(ctx, int32(x), int32(y))
 }
 
+func (*headlessSurface) ConfirmsInputDelivery() bool { return true }
+
+func (s *headlessSurface) AwaitFrames(ctx context.Context) error { return s.session.AwaitFrames(ctx) }
+
 func (s *headlessSurface) MouseWheel(ctx context.Context, x, y, dx, dy float64) error {
 	return s.session.Wheel(ctx, int32(x), int32(y), int32(dx), int32(dy))
 }

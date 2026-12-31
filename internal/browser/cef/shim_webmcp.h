@@ -18,6 +18,7 @@
  * the polyfill. */
 #define WEBMCP_KIND_PAGE 1
 #define WEBMCP_KIND_SHELL 2
+#define WEBMCP_KIND_AGENT 3 /* an agent's own invisible browser: no WebMCP, only the click observer */
 
 #define WEBMCP_CAP_SMALL (4 * 1024)
 #define WEBMCP_CAP_TOOLS (512 * 1024)
