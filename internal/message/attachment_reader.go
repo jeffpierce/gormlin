@@ -46,7 +46,8 @@ func attachmentObjectLimit(limit int64) int64 {
 	return objects.MaxAttachmentSize
 }
 
-// openStableAttachment checks object identity and size, not its digest again.
+// openStableAttachment shares the store's digest verification across ZIP
+// previews and pages. Check the open file and path again before serving bytes.
 func openStableAttachment(ctx context.Context, r ImageObjectReader, ref objects.Ref) (*os.File, func() error, error) {
 	store, ok := r.(interface {
 		OpenStable(context.Context, objects.Ref) (*os.File, func() error, error)

@@ -239,9 +239,14 @@ func TestAttachmentAccessRefusesChangedObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("short"), 0600); err != nil {
-		t.Fatal(err)
+	for _, data := range []string{"replaced", "short"} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		result, err := read(ctx, ref.Digest, 0, 0)
+		refused := readRefused(t, result, err)
+		if refused.Failure == nil || refused.Failure.Cause.Type != "attachment_unreadable" || !bytes.Contains([]byte(refused.Content), []byte(objects.CodeCorrupt)) {
+			t.Fatalf("changed object refusal: %+v", refused)
+		}
 	}
-	result, err := read(ctx, ref.Digest, 0, 0)
-	readRefused(t, result, err)
 }

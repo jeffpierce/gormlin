@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -93,9 +94,11 @@ func (r *contextReader) Read(p []byte) (int, error) {
 	return r.reader.Read(p)
 }
 
-// OpenStable opens an immutable object for bounded reads without rehashing it.
-// The caller must run check after reading and close the file. Put verifies the
-// digest; identity, size and modification time guard each individual read.
+// OpenStable verifies an immutable object's digest on first use, reusing that
+// verification only for the same file, size and mtime at the digest path.
+// Callers must run check after reading, before using the bytes, and close the
+// file. This assumes store immutability, not protection from in-place edits
+// that also preserve the original modification time.
 func (s Store) OpenStable(ctx context.Context, ref Ref) (*os.File, func() error, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -174,7 +177,18 @@ func (s Store) OpenStable(ctx context.Context, ref Ref) (*os.File, func() error,
 		}
 		return nil
 	}
-	if err := check(); err != nil {
+	if err := stableReads.verify(ctx, path, opened, func() error {
+		if err := check(); err != nil {
+			return err
+		}
+		if _, err := readVerified(ctx, f, ref, false, s.maxSize()); err != nil {
+			return fmt.Errorf("stable digest verification: %w", err)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return failure("read", CodeIO, err)
+		}
+		return check()
+	}, check); err != nil {
 		f.Close()
 		return nil, nil, err
 	}

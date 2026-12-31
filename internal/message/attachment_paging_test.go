@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -92,5 +94,75 @@ func TestStableAttachmentDetectsReplacementAndMissing(t *testing.T) {
 	var objectErr *objects.Error
 	if !errors.As(err, &objectErr) || objectErr.Code != objects.CodeMissing {
 		t.Fatalf("missing: %v", err)
+	}
+}
+
+func TestStableAttachmentRefusesReplacedZIPBeforePreview(t *testing.T) {
+	ctx := context.Background()
+	store := objects.Store{Root: t.TempDir()}
+	archive := func(text string) []byte {
+		return zipPreviewFixture(t, []zipFixtureMember{{name: "site/index.html", data: []byte(text), stored: true}})
+	}
+	ref, err := store.Put(ctx, archive("original"), "application/zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := store.Path(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := archive("replaced")
+	if int64(len(changed)) != ref.Size {
+		t.Fatal("expected equal-length ZIPs")
+	}
+	if err := os.WriteFile(path, changed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := documentMaterializer{ctx: ctx, reader: store}
+	block := attachmentDocumentBlock(store.URI(ref), "site.zip", ref.MediaType, ref.Size)
+	preview := m.archivePreview(block, ref)
+	if !strings.Contains(preview, objects.CodeCorrupt) || strings.Contains(preview, "replaced") {
+		t.Fatalf("unexpected replacement preview: %s", preview)
+	}
+}
+
+func TestStableAttachmentRechecksCachedFileBetweenPages(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		ctx := context.Background()
+		store := objects.Store{Root: t.TempDir()}
+		ref, err := store.Put(ctx, []byte("original"), "text/plain")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, err := store.Path(ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read := attachmentReaderFor(t, store, attachmentDocumentBlock(store.URI(ref), "file.txt", ref.MediaType, ref.Size))
+		result, err := read(ctx, ref.Digest, 0, 4)
+		if got := string(decodeChunk(t, readReply(t, result, err))); got != "orig" {
+			t.Fatalf("first page=%q", got)
+		}
+		// Vary one metadata guard at a time: new identity with the same
+		// timestamp, or in-place edit with a reliably different timestamp.
+		stamp := info.ModTime().Add(-time.Hour)
+		if replace {
+			if err := os.Rename(path, path+".old"); err != nil {
+				t.Fatal(err)
+			}
+			stamp = info.ModTime()
+		}
+		if err := os.WriteFile(path, []byte("replaced"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		result, err = read(ctx, ref.Digest, 4, 4)
+		readRefused(t, result, err)
 	}
 }
