@@ -1,6 +1,11 @@
 package message
 
-import "github.com/jeffpierce/gormlin/internal/objects"
+import (
+	"context"
+	"fmt"
+	"github.com/jeffpierce/gormlin/internal/objects"
+	"os"
+)
 
 // attachmentReader returns the reader a document attachment is read through.
 // An operator file may be up to objects.MaxAttachmentSize (128 MiB, the
@@ -38,4 +43,16 @@ func attachmentObjectLimit(limit int64) int64 {
 		return limit
 	}
 	return objects.MaxAttachmentSize
+}
+
+// openVerifiedAttachment never trusts a digest-shaped path without checking bytes.
+func openVerifiedAttachment(ctx context.Context, r ImageObjectReader, ref objects.Ref) (*os.File, error) {
+	r = attachmentReader(r)
+	store, ok := r.(interface {
+		OpenVerified(context.Context, objects.Ref) (*os.File, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("verified attachment file unavailable from object reader")
+	}
+	return store.OpenVerified(ctx, ref)
 }
