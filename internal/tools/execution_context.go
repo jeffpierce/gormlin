@@ -67,6 +67,12 @@ type ExecutionContext struct {
 	// LatestHumanInput reads the latest actually-delivered human input identity
 	// for this operation. It is host-owned and cannot be supplied by tool args.
 	LatestHumanInput func() seam.OpaqueID
+	// ReadAttachment reads one page of an attachment this dispatch carries, by
+	// its digest (64 lower-case hex characters, the attachment:<digest> reference
+	// fs.read accepts). offset and limit are bytes, not lines. The host stamps
+	// it from the documents of the current dispatch and replay, so a tool
+	// argument can name only those, never an arbitrary object or file.
+	ReadAttachment func(context.Context, string, int, int) (ToolResult, error)
 	// Model and Route name the provider attempt that produced this tool call:
 	// the admitted attempt's vendor model and route coordinate, copied from the
 	// usage attribution the host built at admission. Empty when the dispatch

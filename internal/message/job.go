@@ -23,6 +23,7 @@ type dispatchJob struct {
 	inboxBoundaryBatch      []seam.InboxItem
 	inboxBoundaryHumanInput seam.OpaqueID
 	latestHumanInput        atomic.Pointer[humanInputMark]
+	attachmentAccessSet     *attachmentAccessSet
 	working                 *seam.WorkingTurnSequence
 	// fullHistory is this turn's canonical replayed history, which may have
 	// been read after a saved summary and therefore carry a nonzero HistoryFloor.

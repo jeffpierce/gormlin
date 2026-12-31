@@ -8,6 +8,7 @@ import (
 	"image/gif"
 	"image/png"
 	"strconv"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -23,6 +24,9 @@ const (
 	geminiInlineLimit    = 100_000_000
 	geminiPDFInlineLimit = 50_000_000
 )
+
+// AttachmentWireLimits uses the same bound as the final single JSON body.
+func (*Adapter) AttachmentWireLimits() (int64, bool) { return maxRequestBytes, false }
 
 func providerInlineLimit(mediaType string) int {
 	if mediaType == "application/pdf" {
@@ -44,14 +48,90 @@ func sizeRefusal(mediaType string, encoded, decoded int) *mediaRefusal {
 	return nil
 }
 
-// inlineTypes are the media types Gemini accepts as inlineData. GIF is not
-// among them, so a GIF is sent as its first frame in PNG.
+// inlineTypes are shared by attachments and tool results. GIF is converted
+// to its first frame in PNG. Tools can also return inline text documents;
+// user text files stay in the message authority's named text form instead.
 var inlineTypes = map[string]bool{
-	"image/png": true, "image/jpeg": true, "image/webp": true, "image/heic": true, "image/heif": true,
-	"application/pdf": true, "text/plain": true, "text/markdown": true, "text/csv": true, "text/html": true,
-	"text/xml": true, "application/json": true,
+	"application/pdf": true,
+	"image/png":       true, "image/jpeg": true, "image/webp": true, "image/heic": true, "image/heif": true,
+	"image/gif": true,
 	"audio/wav": true, "audio/x-wav": true, "audio/mp3": true, "audio/mpeg": true, "audio/aiff": true,
 	"audio/aac": true, "audio/ogg": true, "audio/flac": true,
+}
+
+var inlineTextTypes = map[string]bool{
+	"text/plain": true, "text/markdown": true, "text/csv": true, "text/html": true,
+	"text/xml": true, "application/json": true,
+}
+
+// ai.google.dev/gemini-api/docs/video-understanding (read 2026-12-31).
+var userVideoTypes = map[string]bool{
+	"video/mp4": true, "video/mpeg": true, "video/mov": true, "video/avi": true, "video/x-flv": true,
+	"video/mpg": true, "video/webm": true, "video/wmv": true, "video/3gpp": true,
+}
+
+// Tool results also travel in a user-role turn. Only a top-level user
+// document gets the attachment video types and Google's MIME spellings.
+func nativeMediaType(where string, block seam.ContentBlock) (string, bool) {
+	if where == "user" && block.Type == seam.ContentBlockDocument {
+		if mediaType := geminiMediaType(block.MediaType); userVideoTypes[mediaType] {
+			return mediaType, true
+		}
+	}
+	return block.MediaType, inlineTypes[block.MediaType]
+}
+
+// SupportsFileInputFor reports whether this adapter carries b natively, so the
+// message authority can decide per file between inlineData and delivery by a
+// local file the model reads through tools. The answer uses metadata only (the
+// block kind, its declared media type and its size) and never reads bytes:
+// true means inlineBlob will emit an inlineData part for exactly this block,
+// false means the encoder would withhold it. Text is not claimed here, and
+// images keep the image path's own preparation; a document block carrying an
+// image type is still carried natively. Explicit text-only bindings decline audio and video.
+func (a *Adapter) SupportsFileInputFor(req seam.DispatchRequest, b seam.ContentBlock) bool {
+	if req.RouteModel != nil && req.RouteModel.Capabilities != nil {
+		modalities := req.RouteModel.Capabilities.InputModalities
+		if len(modalities) == 1 && strings.EqualFold(strings.TrimSpace(modalities[0]), "text") && (strings.HasPrefix(b.MediaType, "audio/") || strings.HasPrefix(b.MediaType, "video/")) {
+			if a != nil && a.log != nil {
+				a.log.Info("gemini file input choice", "native", false, "reason", "model_text_only", "media_type", b.MediaType)
+			}
+			return false
+		}
+	}
+	switch b.Type {
+	case seam.ContentBlockDocument, seam.ContentBlockAudio, seam.ContentBlockImage:
+		return nativeFileFits(b)
+	default:
+		return false
+	}
+}
+
+// nativeFileFits answers, from metadata, the question inlineBlob answers after
+// reading the bytes: is this type one the encoder emits, and does its size fit
+// both Google's documented inline limit for it and Gormlin's own encoded
+// request bound? The same sizeRefusal is used, so the two checks cannot drift.
+func nativeFileFits(block seam.ContentBlock) bool {
+	mediaType, ok := nativeMediaType("user", block)
+	size := block.Size
+	if !ok || size <= 0 || size > maxRequestBytes {
+		return false
+	}
+	return sizeRefusal(mediaType, base64.StdEncoding.EncodedLen(int(size)), int(size)) == nil
+}
+
+// Google uses these video MIME spellings in its inline input API.
+func geminiMediaType(mediaType string) string {
+	switch mediaType {
+	case "video/quicktime":
+		return "video/mov"
+	case "video/x-msvideo":
+		return "video/avi"
+	case "video/x-ms-wmv":
+		return "video/wmv"
+	default:
+		return mediaType
+	}
 }
 
 type wireBlob struct {
@@ -66,9 +146,9 @@ type mediaRefusal struct{ reason, detail string }
 // inlineBlob turns a block the host hydrated for this dispatch into a Gemini
 // blob. Only the transient dispatch copy carries bytes; canonical content keeps
 // its object reference.
-func inlineBlob(block seam.ContentBlock) (wireBlob, int, bool, *mediaRefusal) {
-	mediaType := block.MediaType
-	if mediaType != "image/gif" && !inlineTypes[mediaType] {
+func inlineBlob(where string, block seam.ContentBlock) (wireBlob, int, bool, *mediaRefusal) {
+	mediaType, native := nativeMediaType(where, block)
+	if !native && !inlineTextTypes[mediaType] {
 		return wireBlob{}, 0, false, &mediaRefusal{"image_type_unsupported", "media type " + strconv.Quote(mediaType) + " is not accepted by Gemini"}
 	}
 	var payload struct {
@@ -131,7 +211,7 @@ func gifFirstFramePNG(data []byte) ([]byte, error) {
 // being sent now: a defect there is refused by name, while an old attachment
 // in history becomes a text placeholder so it cannot lock the conversation.
 func (b *requestBuilder) mediaParts(where string, block seam.ContentBlock, current bool) ([]wirePart, string, error) {
-	blob, size, converted, refusal := inlineBlob(block)
+	blob, size, converted, refusal := inlineBlob(where, block)
 	if refusal != nil {
 		if current && where == "user" && block.Type == seam.ContentBlockImage {
 			return nil, "", refuseDetail(refusal.reason, refusal.detail)

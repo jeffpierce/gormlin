@@ -81,6 +81,7 @@ func FamilyDefinition() tools.ToolDefinition {
 
 const fsDescription = "Filesystem actions; relative paths use the workspace root. " +
 	"read: path; offset (default 0) and limit (default 2000) count lines; returns hash, the SHA-256 of the whole file. Reads text files up to 10 MiB, the text of PDFs (optional pages such as 3 or 2-5; a scanned PDF with no text layer comes back as page images, up to 20 pages per read, with next_pages for the rest), and images (PNG, JPEG, GIF, WebP, BMP, TIFF, ICO, AVIF, HEIC), which come back as an image you can look at; other formats and oversized images are converted and scaled to fit, and the result says so. " +
+	"For an attached file, pass the supplied attachment:<digest> as path, even in Project mode. Returns base64 bytes, filename, media type and size. Continue at next_offset until end is true. " +
 	"write: path, content (UTF-8); replaces or creates, creating missing parents. overwrite:false only creates; append:true appends or creates and takes no hash or overwrite; hash, if given, must match the current file. " +
 	"edit: path and edits[] of search and optional replace (omit to delete). Edits apply in order and each search must match exactly once; if one fails, nothing is written and the error names it. Edit keeps a UTF-16 BOM and byte order. Supply hash from a prior read or write to require matching file contents. This check is atomic for this process's fs calls. " +
 	"list: glob pattern, optional path and limit (default 100); searches subdirectories, newest first. A basename pattern matches at any depth; * and ? stay within a path segment, ** crosses them, {a,b} expands. Narrow the pattern or raise limit for more. " +
@@ -93,9 +94,9 @@ const fsSchema = `{
   "properties":{
     "action":{"type":"string","enum":["read","write","edit","list","search","delete","move"],"description":"Choose one action; only its own parameters are accepted."},
     "path":{"type":"string","description":"Required for read, write, edit, delete; optional root for list/search (defaults to workspace root). Relative paths start at the workspace root."},
-    "offset":{"type":"number","description":"Read only: zero-based starting line; default 0."},
+    "offset":{"type":"number","description":"Read only: zero-based starting line, or byte for attachment: paths; default 0."},
     "pages":{"type":"string","description":"Read only, PDF files: 1-based page or range such as 3 or 2-5; default all pages."},
-    "limit":{"type":"number","description":"Read lines default 2000; list files default 100; search matches default 50. Nonpositive means no result cap."},
+    "limit":{"type":"number","description":"For attachment: paths, bytes (default or nonpositive 32768, maximum 65536). Otherwise read lines default 2000; list files default 100; search matches default 50; nonpositive means no result cap."},
     "content":{"type":"string","description":"Write only: replacement or appended text; defaults to empty string."},
     "append":{"type":"boolean","description":"Write only: append or create; default false; cannot combine with hash or overwrite."},
     "hash":{"type":"string","description":"Optional SHA-256 check for edit or write, using the hash from read or write. Omit for append or overwrite:false."},

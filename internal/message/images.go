@@ -39,6 +39,7 @@ func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdap
 	if adapterReplaysHistory(adapter, req) {
 		return a.hydrateRequestImages(ctx, adapter, req, providerRejected)
 	}
+	ctx = withAttachmentSeedBudget(ctx, req)
 	history := req.History.Entries
 	req.History.Entries = nil
 	hydrated, report, err := a.hydrateRequestImages(ctx, adapter, req, providerRejected)
@@ -47,10 +48,6 @@ func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdap
 }
 
 func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest, providerRejected bool) (seam.DispatchRequest, imageReplayReport, error) {
-	req, err := a.materializeAttachmentDocuments(ctx, adapter, req)
-	if err != nil {
-		return req, imageReplayReport{}, err
-	}
 	delivery := imageDeliveryFor(adapter, req)
 	newest := findNewestMessage(req)
 	model, basis := req.Binding.VendorModelID, imageBasis(adapter, req)
@@ -77,15 +74,48 @@ func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.Provi
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}
-	omitLarge := a.largeImagesToOmit(ctx, &plan.tally, keepFrom, delivery.manyImages)
-	req.HostTools = a.attachImageResultHydration(adapter, req, req.HostTools)
+	// First reserve the images that fit without documents. If attachments could
+	// cross the size threshold, settle their wire budget once, before trimming
+	// any more images. Only native files survive as document blocks; never
+	// promote a local PDF into space freed by this second trim.
+	t := &plan.tally
+	omitLarge := a.largeImagesToOmit(ctx, t, keepFrom, delivery.manyImages, 0)
+	view := req
+	plannedObjects := t.pinnedImages + len(t.replayed) - keepFrom - len(omitLarge)
+	prepareDocs := delivery.manyImages > 0 && plannedObjects > 0 && t.userDocuments > 0 &&
+		plannedObjects+t.userDocuments > delivery.manyImages
+	if prepareDocs {
+		bytes := t.pinnedBytes
+		for i := keepFrom; i < len(t.replayed); i++ {
+			if !omitLarge[i] {
+				bytes += t.replayed[i]
+			}
+		}
+		view, err = a.materializeAttachmentDocuments(ctx, adapter, req, bytes, plannedObjects)
+		if err != nil {
+			return req, imageReplayReport{}, err
+		}
+		native := len(detachedDocuments(&view))
+		if native > 0 {
+			omitLarge = a.largeImagesToOmit(ctx, t, keepFrom, delivery.manyImages, native)
+		}
+		a.imageLog(req).DebugContext(ctx, "message: counted native documents for image size limit",
+			"attachments", t.userDocuments, "native_documents", native, "many_images", delivery.manyImages, "omitted_large_images", len(omitLarge))
+	}
+	view.HostTools = a.attachImageResultHydration(adapter, req, req.HostTools)
 	h := &imageHydrator{ctx: ctx, reader: a.imageObjects, delivery: delivery, model: model, basis: basis,
-		limit: requestImageLimit, keepFrom: keepFrom, omitLarge: omitLarge, newest: newest,
+		limit: requestImageLimit, keepFrom: keepFrom, omitLarge: omitLarge, newest: newest, docsPrepared: prepareDocs,
 		toolNames: make(map[seam.OpaqueID]string), computerUsePlan: computerUsePlan}
-	hydrated, err := h.request(req)
+	hydrated, err := h.request(view)
 	h.logChildImages(ctx, a.imageLog(req), req.Command.OperationID)
 	if err != nil {
 		return req, imageReplayReport{}, err
+	}
+	if !prepareDocs {
+		hydrated, err = a.materializeAttachmentDocuments(ctx, adapter, hydrated, h.tally.sentBytes, h.tally.sentObjects)
+		if err != nil {
+			return req, imageReplayReport{}, err
+		}
 	}
 	a.logGeneratedUnread(ctx, a.imageLog(req), req, h.generatedUnread)
 	a.observeImagesNotAccepted(ctx, req, h.tally, basis)
@@ -233,6 +263,17 @@ func supportedImageMediaType(mediaType string) bool {
 
 const objectURIPrefix = "gormlin-objects://sha256/"
 
+// objectSizeLimit is the largest object one content block may name: an
+// operator attachment document may be up to objects.MaxAttachmentSize (the
+// composer's 128 MiB file bound), while every other block, images above all,
+// keeps the global objects.MaxSize bound the store enforces.
+func objectSizeLimit(b seam.ContentBlock) int64 {
+	if b.Type == seam.ContentBlockDocument {
+		return objects.MaxAttachmentSize
+	}
+	return objects.MaxSize
+}
+
 func contentObjectRef(b seam.ContentBlock) (objects.Ref, error) {
 	if !strings.HasPrefix(b.URI, objectURIPrefix) {
 		return objects.Ref{}, errors.New("image is not an immutable object reference")
@@ -241,7 +282,7 @@ func contentObjectRef(b seam.ContentBlock) (objects.Ref, error) {
 	if len(parts) != 3 || len(parts[2]) != 64 || parts[0] != parts[2][:2] || parts[1] != parts[2][2:4] {
 		return objects.Ref{}, errors.New("malformed image object reference")
 	}
-	if b.Size <= 0 || b.Size > objects.MaxSize {
+	if b.Size <= 0 || b.Size > objectSizeLimit(b) {
 		return objects.Ref{}, errors.New("invalid image object size")
 	}
 	if b.MediaType == "" || strings.ContainsAny(b.MediaType, "\r\n\x00") {
