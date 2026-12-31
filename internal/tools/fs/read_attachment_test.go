@@ -2,10 +2,12 @@ package fs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/jeffpierce/gormlin/internal/seam"
 	it "github.com/jeffpierce/gormlin/internal/tools"
 )
 
@@ -122,5 +124,30 @@ func TestReadKeepsOrdinaryPathsOnTheFileRead(t *testing.T) {
 	}
 	if err == nil || strings.Contains(err.Error(), "attachment") {
 		t.Fatalf("an ordinary path must keep the unchanged file read (no workspace root here): %v", err)
+	}
+}
+
+// Project admission must reach the real fs handler for a virtual handle.
+func TestProjectRegistryReadsAttachment(t *testing.T) {
+	call := &attachmentCall{}
+	ctx := withAttachmentReader(call)
+	execution := it.ExecutionContextFrom(ctx)
+	execution.PermissionTier = seam.ResolvedPermissionTier{Tier: seam.PermissionTierProject}
+	execution.WorkspaceRoot = t.TempDir()
+	execution.CurrentAccess = func() (it.Access, error) {
+		return it.Access{Tier: execution.PermissionTier, WorkspaceRoot: execution.WorkspaceRoot, FolderError: errors.New("folder unavailable")}, nil
+	}
+	ctx = it.WithExecutionContext(ctx, execution)
+	registry := it.NewRegistry()
+	registry.RegisterRich(FamilyDefinition(), func(ctx context.Context, call it.ToolCall) (it.ToolResult, error) {
+		return Dispatch(ctx, nil, call.Arguments)
+	})
+	args, err := json.Marshal(map[string]any{"action": "read", "path": attachmentPrefix + attachmentTestDigest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := registry.Run(ctx, it.ToolCall{ID: "attachment-read", Name: "fs", Arguments: args})
+	if err != nil || result.IsError || call.calls != 1 {
+		t.Fatalf("project registry result=%+v err=%v calls=%d", result, err, call.calls)
 	}
 }

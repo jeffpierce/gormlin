@@ -28,7 +28,7 @@ const (
 // filesystem resolution. routed is false for an ordinary path, which then keeps
 // the unchanged file read.
 func attachmentRead(ctx context.Context, params map[string]any, rawPath string) (bool, it.ToolResult, error) {
-	digest, ok := attachmentDigest(rawPath)
+	digest, ok := it.AttachmentDigest(rawPath)
 	if ok {
 		result, err := readAttachmentPath(ctx, params, rawPath, digest)
 		return true, result, err
@@ -42,24 +42,6 @@ func attachmentRead(ctx context.Context, params map[string]any, rawPath string) 
 		"reference_length", len(rawPath), "receipt", true)
 	return true, it.ToolResult{}, newToolError(CodePath, fmt.Sprintf(
 		"the attachment reference %q is not valid: it must be attachment: followed by the 64-character lower-case hex digest the host provided with the file", rawPath), nil)
-}
-
-// attachmentDigest reports whether rawPath is exactly attachment:<digest>, where
-// digest is 64 lower-case hex characters, and returns that digest alone.
-func attachmentDigest(rawPath string) (string, bool) {
-	if !strings.HasPrefix(rawPath, attachmentPrefix) {
-		return "", false
-	}
-	digest := rawPath[len(attachmentPrefix):]
-	if len(digest) != 64 {
-		return "", false
-	}
-	for _, character := range digest {
-		if (character < '0' || character > '9') && (character < 'a' || character > 'f') {
-			return "", false
-		}
-	}
-	return digest, true
 }
 
 // readAttachmentPath asks the host reader for one bounded page. offset and limit

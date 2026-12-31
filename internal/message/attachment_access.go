@@ -2,14 +2,15 @@ package message
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
+	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -48,6 +49,7 @@ type attachmentDocument struct {
 // because a tool context can outlive the turn that built it.
 type attachmentAccessSet struct {
 	reader ImageObjectReader
+	mu     sync.RWMutex
 	docs   map[string]attachmentDocument
 	log    *slog.Logger
 }
@@ -56,6 +58,9 @@ type attachmentAccessSet struct {
 // onto the execution context in dispatchToolContextOn.
 func (a *Authority) attachmentAccess(job *dispatchJob) func(context.Context, string, int, int) (tools.ToolResult, error) {
 	set := &attachmentAccessSet{docs: map[string]attachmentDocument{}}
+	if job != nil {
+		job.attachmentAccessSet = set
+	}
 	if a == nil || job == nil {
 		return set.read
 	}
@@ -67,7 +72,9 @@ func (a *Authority) attachmentAccess(job *dispatchJob) func(context.Context, str
 	}
 	set.collect(job.cmd.Input.Blocks)
 	for _, item := range job.inboxBoundaryBatch {
-		set.collect(item.Content.Blocks)
+		if item.Origin == seam.InboxOriginOperator {
+			set.collect(item.Content.Blocks)
+		}
 	}
 	if job.working != nil {
 		for _, turn := range job.working.Turns {
@@ -88,38 +95,42 @@ func (s *attachmentAccessSet) collect(blocks []seam.ContentBlock) {
 		if block.Type != seam.ContentBlockDocument || len(block.Data) != 0 {
 			continue
 		}
-		ref, ok := attachmentObjectRef(block)
-		if !ok {
+		ref, err := contentObjectRef(block)
+		if err != nil || !validAttachmentDigest(ref.Digest) {
 			continue
 		}
 		s.docs[ref.Digest] = attachmentDocument{filename: block.Filename, mediaType: ref.MediaType, size: ref.Size}
 	}
 }
 
-// attachmentObjectRef parses an attachment document's immutable reference
-// under the document size limit of the scoped store.
-func attachmentObjectRef(block seam.ContentBlock) (objects.Ref, bool) {
-	if !strings.HasPrefix(block.URI, objectURIPrefix) {
-		return objects.Ref{}, false
+// refresh adds only canonical user documents at each real provider boundary.
+// The tool callback owns this metadata set, never the job or transcript.
+func (s *attachmentAccessSet) refresh(req seam.DispatchRequest) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.collect(req.Command.Input.Blocks)
+	collectTurns := func(turns *seam.WorkingTurnSequence) {
+		if turns != nil {
+			for _, turn := range turns.Turns {
+				if turn.Role == seam.WorkingTurnUser {
+					s.collect(turn.Content.Blocks)
+				}
+			}
+		}
 	}
-	parts := strings.Split(strings.TrimPrefix(block.URI, objectURIPrefix), "/")
-	if len(parts) != 3 || len(parts[2]) != 64 || parts[0] != parts[2][:2] || parts[1] != parts[2][2:4] {
-		return objects.Ref{}, false
+	for _, entry := range req.History.Entries {
+		s.collect(entry.Input.Blocks)
+		for _, item := range entry.InboxItems {
+			if item.Origin == seam.InboxOriginOperator {
+				s.collect(item.Content.Blocks)
+			}
+		}
+		collectTurns(entry.WorkingTurns)
 	}
-	digest := parts[2]
-	if digest != strings.ToLower(digest) {
-		return objects.Ref{}, false
+	collectTurns(req.WorkingTurns)
+	if s.log != nil {
+		s.log.Debug("message: attachment access refreshed", "decision_point", "attachment_access", "documents", len(s.docs), "cause", "canonical_user_documents")
 	}
-	if _, err := hex.DecodeString(digest); err != nil {
-		return objects.Ref{}, false
-	}
-	if block.Size <= 0 || block.Size > objects.MaxAttachmentSize {
-		return objects.Ref{}, false
-	}
-	if block.MediaType == "" || strings.ContainsAny(block.MediaType, "\r\n\x00") {
-		return objects.Ref{}, false
-	}
-	return objects.Ref{Digest: digest, MediaType: block.MediaType, Size: block.Size}, true
 }
 
 // attachmentReadReply is the tool result body: "end" says this is the last
@@ -146,7 +157,10 @@ func (s *attachmentAccessSet) read(ctx context.Context, digest string, offset, l
 	if ctx != nil && ctx.Err() != nil {
 		return tools.ToolResult{}, ctx.Err()
 	}
+	s.mu.RLock()
 	doc, found := s.docs[digest]
+	docCount := len(s.docs)
+	s.mu.RUnlock()
 	if !found {
 		if !validAttachmentDigest(digest) {
 			s.logRead("attachment_digest_invalid", slog.LevelWarn, "argument", boundedName(digest),
@@ -155,10 +169,10 @@ func (s *attachmentAccessSet) read(ctx context.Context, digest string, offset, l
 				"attachment %q is not the digest of an attached file: name the 64-character lowercase sha256 digest from the file's note, never a path", boundedName(digest)))
 		}
 		s.logRead("attachment_not_attached", slog.LevelWarn, "digest", digest,
-			"readable_documents", len(s.docs), "cause", "digest is not one of this dispatch's user documents",
+			"readable_documents", docCount, "cause", "digest is not one of this dispatch's user documents",
 			"effect", "nothing read")
 		return s.refuse("attachment_not_attached", fmt.Sprintf(
-			"attachment %s is not a document this turn attached; %d document(s) are readable by digest", digest, len(s.docs)))
+			"attachment %s is not a document this turn attached; %d document(s) are readable by digest", digest, docCount))
 	}
 	start, length, ok := attachmentRange(offset, limit, doc.size)
 	if !ok {
@@ -199,23 +213,12 @@ func (s *attachmentAccessSet) read(ctx context.Context, digest string, offset, l
 // large document is never held in memory. The caller's store is copied, never
 // changed.
 func (s *attachmentAccessSet) bytesAt(ctx context.Context, ref objects.Ref, start, length int) ([]byte, error) {
-	if store, ok := attachmentPathStore(s.reader); ok {
-		path, err := store.Path(ref)
-		if err != nil {
-			return nil, err
-		}
-		file, err := os.Open(path)
+	if _, ok := attachmentPathStore(s.reader); ok {
+		file, err := openVerifiedAttachment(ctx, s.reader, ref)
 		if err != nil {
 			return nil, err
 		}
 		defer file.Close()
-		info, err := file.Stat()
-		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() || info.Size() != ref.Size {
-			return nil, fmt.Errorf("saved object is %d bytes but the attachment says %d", info.Size(), ref.Size)
-		}
 		data := make([]byte, length)
 		read, err := file.ReadAt(data, int64(start))
 		if err != nil && err != io.EOF {
@@ -232,6 +235,10 @@ func (s *attachmentAccessSet) bytesAt(ctx context.Context, ref objects.Ref, star
 	}
 	if int64(len(data)) != ref.Size {
 		return nil, fmt.Errorf("saved object is %d bytes but the attachment says %d", len(data), ref.Size)
+	}
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != ref.Digest {
+		return nil, fmt.Errorf("saved object digest does not match attachment")
 	}
 	return data[start : start+length], nil
 }
