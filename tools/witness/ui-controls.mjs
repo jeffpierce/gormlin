@@ -40,6 +40,7 @@ import { boardClose, dagShortId, execMissingFolder, fileNameDownload } from './s
 import { imageNotice, returnedMessages, sendAfterAccess, sendDuringSave, sendWithoutAccess } from './send-after-access.mjs';
 import { accessInTurn } from './access-in-turn.mjs';
 import { helperAndFolder } from './helper-and-folder.mjs';
+import { attachZip } from './attach-zip.mjs';
 import { heartbeatEditPause } from './heartbeat-edit-pause.mjs';
 import { setupReconnect } from './setup-reconnect.mjs';
 import { phase1Queue, phase1Stop, phase1Fetch, phase1Checkpoint, phase1Stall, phase1FetchId, phase1Escape, phase1QueueSibling, phase1Progress } from './phase1.mjs';
@@ -75,6 +76,7 @@ scenarios['send-after-access'] = sendAfterAccess;
 scenarios['send-during-save'] = sendDuringSave;
 scenarios['send-without-access'] = sendWithoutAccess;
 scenarios['image-notice'] = imageNotice;
+scenarios['attach-zip'] = attachZip;
 scenarios['returned-messages'] = returnedMessages;
 scenarios['access-in-turn'] = accessInTurn;
 scenarios['helper-and-folder'] = helperAndFolder;
