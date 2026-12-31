@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"os"
 	"testing"
 
 	"github.com/jeffpierce/gormlin/internal/objects"
@@ -96,7 +97,7 @@ func TestAttachmentAccessOnlyServesDocumentsTheDispatchCarried(t *testing.T) {
 
 	job := &dispatchJob{op: &opState{}, cmd: seam.SendCommand{Input: seam.Content{Blocks: []seam.ContentBlock{
 		attachmentDocumentBlock(store.URI(main), "notes.txt", "text/plain", main.Size)}}}}
-	job.inboxBoundaryBatch = []seam.InboxItem{{Content: seam.Content{Blocks: []seam.ContentBlock{
+	job.inboxBoundaryBatch = []seam.InboxItem{{Origin: seam.InboxOriginOperator, Content: seam.Content{Blocks: []seam.ContentBlock{
 		attachmentDocumentBlock(store.URI(inbox), "todo.md", "text/markdown", inbox.Size)}}}}
 	job.working = &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{
 		{Role: seam.WorkingTurnUser, Content: seam.Content{Blocks: []seam.ContentBlock{
@@ -184,4 +185,52 @@ func decodeChunk(t *testing.T, reply attachmentReadReply) []byte {
 		t.Fatalf("attachment says length=%d but carries %d bytes", reply.Length, len(data))
 	}
 	return data
+}
+
+func TestAttachmentAccessRefreshCanonicalUserDocuments(t *testing.T) {
+	ctx := context.Background()
+	store := objects.Store{Root: t.TempDir()}
+	history, err := store.Put(ctx, []byte("history bytes"), "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := store.Put(ctx, []byte("queued bytes"), "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assistant, err := store.Put(ctx, []byte("assistant bytes"), "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := &dispatchJob{op: &opState{}}
+	read := (&Authority{imageObjects: store}).attachmentAccess(job)
+	block := func(ref objects.Ref) seam.ContentBlock {
+		return attachmentDocumentBlock(store.URI(ref), "file.txt", "text/plain", ref.Size)
+	}
+	req := seam.DispatchRequest{History: seam.Transcript{Entries: []seam.TranscriptEntry{{Input: seam.Content{Blocks: []seam.ContentBlock{block(history)}}, Response: &seam.Content{Blocks: []seam.ContentBlock{block(assistant)}}}}}, WorkingTurns: &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{Role: seam.WorkingTurnUser, Content: seam.Content{Blocks: []seam.ContentBlock{block(queued)}}}, {Role: seam.WorkingTurnAssistant, Content: seam.Content{Blocks: []seam.ContentBlock{block(assistant)}}}}}}
+	job.attachmentAccessSet.refresh(req)
+	for ref, want := range map[objects.Ref]string{history: "history bytes", queued: "queued bytes"} {
+		if got := string(decodeChunk(t, readReply(t, read(ctx, ref.Digest, 0, 0)))); got != want {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+	readRefused(t, read(ctx, assistant.Digest, 0, 0))
+}
+
+func TestAttachmentAccessRefusesChangedObject(t *testing.T) {
+	ctx := context.Background()
+	store := objects.Store{Root: t.TempDir()}
+	ref, err := store.Put(ctx, []byte("original"), "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := attachmentReaderFor(t, store, attachmentDocumentBlock(store.URI(ref), "file.txt", "text/plain", ref.Size))
+	path, err := store.Path(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("replaced"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	readRefused(t, read(ctx, ref.Digest, 0, 0))
 }
