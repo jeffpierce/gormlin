@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/objects"
-	"github.com/jeffpierce/gormlin/internal/seam"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/jeffpierce/gormlin/internal/objects"
+	"github.com/jeffpierce/gormlin/internal/seam"
+	"github.com/jeffpierce/gormlin/internal/tools"
 )
 
 // nativeBlock hydrates the block for the adapter: the same transient base64
@@ -64,7 +66,7 @@ func (m *documentMaterializer) localCopy(b seam.ContentBlock, ref objects.Ref, r
 		detail = "its bytes are not UTF-8 text, so they are not copied into the message"
 	}
 	local := "not provided; use the virtual path"
-	if path, err := m.localPath(ref); err == nil {
+	if path, err := localCopyPath(m.reader, ref); err == nil {
 		local = path
 	} else if m.log != nil {
 		m.log.Info("message: attachment local path unavailable", "filename", boundedName(b.Filename), "digest", ref.Digest, "cause", err.Error())
@@ -123,16 +125,6 @@ func (m *documentMaterializer) read(ref objects.Ref) ([]byte, error) {
 	return data, nil
 }
 
-// localPath is the immutable object's own path, from the store only. The
-// attachment-scoped store answers first; the unscoped one is a fallback for a
-// reader that exposes no path.
-func (m *documentMaterializer) localPath(ref objects.Ref) (string, error) {
-	if path, err := localCopyPath(m.reader, ref); err == nil {
-		return path, nil
-	}
-	return localCopyPath(m.base, ref)
-}
-
 func localCopyPath(r ImageObjectReader, ref objects.Ref) (string, error) {
 	store, ok := r.(interface {
 		Path(objects.Ref) (string, error)
@@ -145,7 +137,7 @@ func localCopyPath(r ImageObjectReader, ref objects.Ref) (string, error) {
 
 // localCopyVirtualPath is the fs.read path the host serves from the exact
 // attachment objects of this dispatch and its replay, never an arbitrary id.
-func localCopyVirtualPath(ref objects.Ref) string { return "attachment:" + ref.Digest }
+func localCopyVirtualPath(ref objects.Ref) string { return tools.AttachmentPrefix + ref.Digest }
 
 func (m *documentMaterializer) receipt(b seam.ContentBlock, form string, fields ...any) {
 	if m.log == nil {

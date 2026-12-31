@@ -15,14 +15,6 @@ import (
 // host-stamped reader (tools.ExecutionContext.ReadAttachment), so the read works
 // in every folder and in Project mode, and cannot name a file the dispatch does
 // not carry.
-const (
-	attachmentPrefix = "attachment:"
-	// defaultAttachmentReadBytes is the page an attachment read returns when the
-	// call names no limit; maxAttachmentReadBytes is the largest page it may ask
-	// for. Both count bytes, not lines, and the read never returns more.
-	defaultAttachmentReadBytes = 32768
-	maxAttachmentReadBytes     = 65536
-)
 
 // attachmentRead routes an attachment: path to the host reader before any
 // filesystem resolution. routed is false for an ordinary path, which then keeps
@@ -33,7 +25,7 @@ func attachmentRead(ctx context.Context, params map[string]any, rawPath string) 
 		result, err := readAttachmentPath(ctx, params, rawPath, digest)
 		return true, result, err
 	}
-	if !strings.HasPrefix(rawPath, attachmentPrefix) {
+	if !strings.HasPrefix(rawPath, it.AttachmentPrefix) {
 		return false, it.ToolResult{}, nil
 	}
 	operation := it.ExecutionContextFrom(ctx).OperationID
@@ -60,7 +52,7 @@ func readAttachmentPath(ctx context.Context, params map[string]any, rawPath, dig
 	if err != nil {
 		return it.ToolResult{}, err
 	}
-	limit, err := intParam(params, "limit", defaultAttachmentReadBytes)
+	limit, err := intParam(params, "limit", it.AttachmentReadDefaultBytes)
 	if err != nil {
 		return it.ToolResult{}, err
 	}
@@ -73,9 +65,9 @@ func readAttachmentPath(ctx context.Context, params map[string]any, rawPath, dig
 	case limit <= 0:
 		// Nonpositive means "no cap" for a file read; an attachment always
 		// returns a bounded page, so it means the default one.
-		limit = defaultAttachmentReadBytes
-	case limit > maxAttachmentReadBytes:
-		limit = maxAttachmentReadBytes
+		limit = it.AttachmentReadDefaultBytes
+	case limit > it.AttachmentReadMaxBytes:
+		limit = it.AttachmentReadMaxBytes
 		clamped = true
 	}
 	slog.Default().InfoContext(ctx, "fs read attachment", "module", fsModule, "action", "read",

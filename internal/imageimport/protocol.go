@@ -1,6 +1,5 @@
-// Package imageimport admits bounded ephemeral attachment bytes (images, text
-// documents and PDFs; the package and its wire schema kept their original
-// "image" names) into immutable objects.
+// Package imageimport stores uploaded files as immutable objects. The package
+// and wire schema retain their original image names.
 package imageimport
 
 import (

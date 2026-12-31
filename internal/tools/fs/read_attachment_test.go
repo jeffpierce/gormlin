@@ -36,15 +36,15 @@ func withAttachmentReader(call *attachmentCall) context.Context {
 // host reference, in bytes, and never through the filesystem.
 func TestReadRoutesAttachmentReferenceToHostReader(t *testing.T) {
 	call := &attachmentCall{}
-	result, err := Read(withAttachmentReader(call), map[string]interface{}{"path": attachmentPrefix + attachmentTestDigest})
+	result, err := Read(withAttachmentReader(call), map[string]interface{}{"path": it.AttachmentPrefix + attachmentTestDigest})
 	if err != nil {
 		t.Fatalf("attachment read returned an error: %v", err)
 	}
-	if call.calls != 1 || call.digest != attachmentTestDigest || call.offset != 0 || call.limit != defaultAttachmentReadBytes {
+	if call.calls != 1 || call.digest != attachmentTestDigest || call.offset != 0 || call.limit != it.AttachmentReadDefaultBytes {
 		t.Fatalf("the reader must get the digest only and the default byte page: %+v", call)
 	}
 	got := resultMap(t, result.Content)
-	if got["digest"] != attachmentTestDigest || got["limit_bytes"] != float64(defaultAttachmentReadBytes) {
+	if got["digest"] != attachmentTestDigest || got["limit_bytes"] != float64(it.AttachmentReadDefaultBytes) {
 		t.Fatalf("the result must be the reader's own result: %v", got)
 	}
 }
@@ -58,13 +58,13 @@ func TestReadForwardsAttachmentBytePageAndBoundsIt(t *testing.T) {
 	}{
 		{name: "explicit page", params: map[string]interface{}{"offset": 4096, "limit": 8192}, wantOffset: 4096, wantLimit: 8192},
 		{name: "negative offset starts at zero", params: map[string]interface{}{"offset": -7, "limit": 1}, wantOffset: 0, wantLimit: 1},
-		{name: "zero limit means the default page", params: map[string]interface{}{"limit": 0}, wantLimit: defaultAttachmentReadBytes},
-		{name: "limit is capped", params: map[string]interface{}{"offset": 10, "limit": 1 << 20}, wantOffset: 10, wantLimit: maxAttachmentReadBytes},
+		{name: "zero limit means the default page", params: map[string]interface{}{"limit": 0}, wantLimit: it.AttachmentReadDefaultBytes},
+		{name: "limit is capped", params: map[string]interface{}{"offset": 10, "limit": 1 << 20}, wantOffset: 10, wantLimit: it.AttachmentReadMaxBytes},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			call := &attachmentCall{}
-			params := map[string]interface{}{"path": attachmentPrefix + attachmentTestDigest}
+			params := map[string]interface{}{"path": it.AttachmentPrefix + attachmentTestDigest}
 			for key, value := range testCase.params {
 				params[key] = value
 			}
@@ -76,15 +76,15 @@ func TestReadForwardsAttachmentBytePageAndBoundsIt(t *testing.T) {
 			}
 		})
 	}
-	if maxAttachmentReadBytes != 65536 || defaultAttachmentReadBytes != 32768 {
-		t.Fatalf("the contract's byte bounds changed: default %d max %d", defaultAttachmentReadBytes, maxAttachmentReadBytes)
+	if it.AttachmentReadMaxBytes != 65536 || it.AttachmentReadDefaultBytes != 32768 {
+		t.Fatalf("the contract's byte bounds changed: default %d max %d", it.AttachmentReadDefaultBytes, it.AttachmentReadMaxBytes)
 	}
 }
 
 func TestReadRefusesAttachmentWithoutReader(t *testing.T) {
 	// No ExecutionContext at all is the case a caller outside the dispatch path
 	// hits; it must say why rather than fall through to the filesystem.
-	_, err := Read(context.Background(), map[string]interface{}{"path": attachmentPrefix + attachmentTestDigest})
+	_, err := Read(context.Background(), map[string]interface{}{"path": it.AttachmentPrefix + attachmentTestDigest})
 	if err == nil {
 		t.Fatal("an attachment read with no reader must be refused")
 	}
@@ -99,9 +99,9 @@ func TestReadRefusesAttachmentWithoutReader(t *testing.T) {
 
 func TestReadRefusesMalformedAttachmentReference(t *testing.T) {
 	for _, rawPath := range []string{
-		attachmentPrefix + strings.ToUpper(attachmentTestDigest),
-		attachmentPrefix + attachmentTestDigest[:63],
-		attachmentPrefix,
+		it.AttachmentPrefix + strings.ToUpper(attachmentTestDigest),
+		it.AttachmentPrefix + attachmentTestDigest[:63],
+		it.AttachmentPrefix,
 	} {
 		call := &attachmentCall{}
 		_, err := Read(withAttachmentReader(call), map[string]interface{}{"path": rawPath})
@@ -142,7 +142,7 @@ func TestProjectRegistryReadsAttachment(t *testing.T) {
 	registry.RegisterRich(FamilyDefinition(), func(ctx context.Context, call it.ToolCall) (it.ToolResult, error) {
 		return Dispatch(ctx, nil, call.Arguments)
 	})
-	args, err := json.Marshal(map[string]any{"action": "read", "path": attachmentPrefix + attachmentTestDigest})
+	args, err := json.Marshal(map[string]any{"action": "read", "path": it.AttachmentPrefix + attachmentTestDigest})
 	if err != nil {
 		t.Fatal(err)
 	}

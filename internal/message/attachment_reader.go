@@ -3,8 +3,9 @@ package message
 import (
 	"context"
 	"fmt"
-	"github.com/jeffpierce/gormlin/internal/objects"
 	"os"
+
+	"github.com/jeffpierce/gormlin/internal/objects"
 )
 
 // attachmentReader returns the reader a document attachment is read through.
@@ -47,7 +48,7 @@ func attachmentObjectLimit(limit int64) int64 {
 
 // openStableAttachment checks object identity and size, not its digest again.
 func openStableAttachment(ctx context.Context, r ImageObjectReader, ref objects.Ref) (*os.File, func() error, error) {
-	store, ok := attachmentReader(r).(interface {
+	store, ok := r.(interface {
 		OpenStable(context.Context, objects.Ref) (*os.File, func() error, error)
 	})
 	if !ok {

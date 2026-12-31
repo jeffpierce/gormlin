@@ -83,7 +83,7 @@ func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.Provi
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}
-	hydrated, err = a.materializeAttachmentDocumentsWithImages(ctx, adapter, hydrated, h.tally.sentBytes, h.tally.sentObjects)
+	hydrated, err = a.materializeAttachmentDocuments(ctx, adapter, hydrated, h.tally.sentBytes, h.tally.sentObjects)
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}

@@ -32,7 +32,8 @@ func TestZipPreviewVerifiesEntireMember(t *testing.T) {
 }
 
 func TestZipPreviewRejectsBadCRC(t *testing.T) {
-	marker := []byte("CRC-SECRET-MARKER-819")
+	marker := bytes.Repeat([]byte{'x'}, zipPreviewMaxEntryBytes)
+	copy(marker, "CRC-SECRET-MARKER-819")
 	raw := zipPreviewFixture(t, []zipFixtureMember{{name: "bad.txt", data: marker, stored: true}})
 	at := bytes.Index(raw, marker)
 	if at < 0 {

@@ -2,14 +2,12 @@ package message
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
 
@@ -29,13 +27,9 @@ import (
 // attach.
 
 const (
-	// One call reads at most attachmentReadMaxBytes, and attachmentReadDefaultBytes
-	// when the caller names no limit: a 128 MiB document becomes many pieces.
-	attachmentReadDefaultBytes = 32768
-	attachmentReadMaxBytes     = 65536
-	attachmentReadEncoding     = "base64"
-	attachmentReadSource       = "internal/message.attachmentAccess"
-	attachmentReadNote         = "offset, length and size are bytes; data is base64 of exactly length bytes starting at offset"
+	attachmentReadEncoding = "base64"
+	attachmentReadSource   = "internal/message.attachmentAccess"
+	attachmentReadNote     = "offset, length and size are bytes; data is base64 of exactly length bytes starting at offset"
 )
 
 // attachmentDocument is one attached file's immutable metadata.
@@ -214,39 +208,23 @@ func (s *attachmentAccessSet) read(ctx context.Context, digest string, offset, l
 // large document is never held in memory. The caller's store is copied, never
 // changed.
 func (s *attachmentAccessSet) bytesAt(ctx context.Context, ref objects.Ref, start, length int) ([]byte, error) {
-	if _, ok := s.reader.(interface {
-		OpenStable(context.Context, objects.Ref) (*os.File, func() error, error)
-	}); ok {
-		file, check, err := openStableAttachment(ctx, s.reader, ref)
-		if err != nil {
-			return nil, err
-		}
-		defer file.Close()
-		data := make([]byte, length)
-		read, err := file.ReadAt(data, int64(start))
-		if err != nil && err != io.EOF {
-			return nil, err
-		}
-		if read != length {
-			return nil, fmt.Errorf("read %d bytes of %d at offset %d", read, length, start)
-		}
-		if err := check(); err != nil {
-			return nil, err
-		}
-		return data, nil
-	}
-	data, err := s.reader.Read(ctx, ref)
+	file, check, err := openStableAttachment(ctx, s.reader, ref)
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(data)) != ref.Size {
-		return nil, fmt.Errorf("saved object is %d bytes but the attachment says %d", len(data), ref.Size)
+	defer file.Close()
+	data := make([]byte, length)
+	read, err := file.ReadAt(data, int64(start))
+	if err != nil && err != io.EOF {
+		return nil, err
 	}
-	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != ref.Digest {
-		return nil, fmt.Errorf("saved object digest does not match attachment")
+	if read != length {
+		return nil, fmt.Errorf("read %d bytes of %d at offset %d", read, length, start)
 	}
-	return data[start : start+length], nil
+	if err := check(); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 // attachmentRange clamps one read to the document. An empty tail (offset at the
@@ -259,9 +237,9 @@ func attachmentRange(offset, limit int, size int64) (int, int, bool) {
 		return 0, 0, false
 	}
 	if limit <= 0 {
-		limit = attachmentReadDefaultBytes
+		limit = tools.AttachmentReadDefaultBytes
 	}
-	limit = min(limit, attachmentReadMaxBytes, int(size-int64(offset)))
+	limit = min(limit, tools.AttachmentReadMaxBytes, int(size-int64(offset)))
 	return offset, limit, true
 }
 

@@ -224,7 +224,7 @@ func TestAttachmentDocumentsReachResponsesNatively(t *testing.T) {
 
 	req := seam.DispatchRequest{Command: seam.SendCommand{Input: seam.Content{Blocks: blocks}}}
 	canonical := append([]seam.ContentBlock(nil), blocks...)
-	got, err := attachDocsAuthority(t, files.store).materializeAttachmentDocuments(context.Background(), adapter, req)
+	got, err := attachDocsAuthority(t, files.store).materializeAttachmentDocuments(context.Background(), adapter, req, 0, 0)
 	if err != nil {
 		t.Fatalf("materialize for a native route: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestAttachmentDocumentsReplayOnRouteWithoutFileInput(t *testing.T) {
 	canonicalInput := append([]seam.ContentBlock(nil), blocks...)
 	canonicalHistory := append([]seam.ContentBlock(nil), history.Blocks...)
 
-	got, err := attachDocsAuthority(t, files.store).materializeAttachmentDocuments(context.Background(), adapter, req)
+	got, err := attachDocsAuthority(t, files.store).materializeAttachmentDocuments(context.Background(), adapter, req, 0, 0)
 	if err != nil {
 		t.Fatalf("materialize for a route without file input: %v", err)
 	}

@@ -2,13 +2,18 @@ package tools
 
 import "strings"
 
+const (
+	AttachmentPrefix           = "attachment:"
+	AttachmentReadDefaultBytes = 32768
+	AttachmentReadMaxBytes     = 65536
+)
+
 // AttachmentDigest parses only the exact host-issued virtual attachment path.
 func AttachmentDigest(path string) (string, bool) {
-	const prefix = "attachment:"
-	if !strings.HasPrefix(path, prefix) {
+	if !strings.HasPrefix(path, AttachmentPrefix) {
 		return "", false
 	}
-	digest := strings.TrimPrefix(path, prefix)
+	digest := strings.TrimPrefix(path, AttachmentPrefix)
 	if len(digest) != 64 {
 		return "", false
 	}

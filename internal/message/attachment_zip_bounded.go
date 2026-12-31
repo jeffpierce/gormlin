@@ -23,7 +23,7 @@ func (r *zipMetadataReader) ReadAt(p []byte, off int64) (int, error) {
 	}
 	if int64(len(p)) > r.remaining {
 		r.exhausted = true
-		return 0, errors.New("zip metadata read limit")
+		return 0, errors.New("ZIP preview read limit reached")
 	}
 	n, err := r.src.ReadAt(p, off)
 	r.remaining -= int64(n)

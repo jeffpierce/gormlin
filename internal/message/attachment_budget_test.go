@@ -58,7 +58,7 @@ func TestAttachmentBudgetSkipsOversizeCandidate(t *testing.T) {
 	small := budgetBlock(seam.ContentBlockDocument, "application/pdf", 100, "a")
 	large := budgetBlock(seam.ContentBlockDocument, "application/pdf", 20_000_001, "b")
 	req := seam.DispatchRequest{Command: seam.SendCommand{Input: seam.Content{Blocks: []seam.ContentBlock{small, large}}}}
-	got, err := authority.materializeAttachmentDocuments(context.Background(), adapter, req)
+	got, err := authority.materializeAttachmentDocuments(context.Background(), adapter, req, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestAttachmentBudgetBoundsArchiveReplay(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		req.History.Entries = append(req.History.Entries, seam.TranscriptEntry{Input: seam.Content{Blocks: []seam.ContentBlock{files.zip.block}}})
 	}
-	got, err := attachDocsAuthority(t, files.store).materializeAttachmentDocuments(context.Background(), adapter, req)
+	got, err := attachDocsAuthority(t, files.store).materializeAttachmentDocuments(context.Background(), adapter, req, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
