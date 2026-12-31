@@ -44,14 +44,68 @@ func sizeRefusal(mediaType string, encoded, decoded int) *mediaRefusal {
 	return nil
 }
 
-// inlineTypes are the media types Gemini accepts as inlineData. GIF is not
-// among them, so a GIF is sent as its first frame in PNG.
-var inlineTypes = map[string]bool{
-	"image/png": true, "image/jpeg": true, "image/webp": true, "image/heic": true, "image/heif": true,
-	"application/pdf": true, "text/plain": true, "text/markdown": true, "text/csv": true, "text/html": true,
-	"text/xml": true, "application/json": true,
+// nativeFileTypes are the media types a user file attachment is sent as on
+// this route, as an inlineData part: PDF (the same form as SupportsPDFInput),
+// Google's documented video input types
+// (ai.google.dev/gemini-api/docs/video-understanding, read 2026-12-31), its
+// documented audio input types, and the still images the image path already
+// sends. GIF is listed because the encoder sends its first frame in PNG: it is
+// converted, never dropped. Text and code are absent on purpose: valid UTF-8
+// text stays the message authority's named inline text form, so nothing claims
+// it as a file.
+var nativeFileTypes = map[string]bool{
+	"application/pdf": true,
+	"image/png":       true, "image/jpeg": true, "image/webp": true, "image/heic": true, "image/heif": true,
+	"image/gif": true,
 	"audio/wav": true, "audio/x-wav": true, "audio/mp3": true, "audio/mpeg": true, "audio/aiff": true,
 	"audio/aac": true, "audio/ogg": true, "audio/flac": true,
+	"video/mp4": true, "video/mpeg": true, "video/mov": true, "video/avi": true, "video/x-flv": true,
+	"video/mpg": true, "video/webm": true, "video/wmv": true, "video/3gpp": true,
+}
+
+// inlineTypes are every media type the wire accepts as inlineData: the native
+// file types above plus the text documents a tool result may carry. A user's
+// text file does not come here; the message authority sends it as inline text.
+// GIF needs no separate entry: inlineBlob handles it before this check.
+var inlineTypes = func() map[string]bool {
+	types := map[string]bool{
+		"text/plain": true, "text/markdown": true, "text/csv": true, "text/html": true,
+		"text/xml": true, "application/json": true,
+	}
+	for mediaType := range nativeFileTypes {
+		types[mediaType] = true
+	}
+	return types
+}()
+
+// SupportsFileInputFor reports whether this adapter carries b natively, so the
+// message authority can decide per file between inlineData and delivery by a
+// local file the model reads through tools. The answer uses metadata only (the
+// block kind, its declared media type and its size) and never reads bytes:
+// true means inlineBlob will emit an inlineData part for exactly this block,
+// false means the encoder would withhold it. Text is not claimed here, and
+// images keep the image path's own preparation; a document block carrying an
+// image type is still carried natively. req is accepted for the shared
+// optional capability signature: this route narrows nothing per request, since
+// a model's input modalities are published by discovery (capabilitiesFor).
+func (*Adapter) SupportsFileInputFor(_ seam.DispatchRequest, b seam.ContentBlock) bool {
+	switch b.Type {
+	case seam.ContentBlockDocument, seam.ContentBlockAudio, seam.ContentBlockImage:
+		return nativeFileFits(b.MediaType, b.Size)
+	default:
+		return false
+	}
+}
+
+// nativeFileFits answers, from metadata, the question inlineBlob answers after
+// reading the bytes: is this type one the encoder emits, and does its size fit
+// both Google's documented inline limit for it and Gormlin's own encoded
+// request bound? The same sizeRefusal is used, so the two checks cannot drift.
+func nativeFileFits(mediaType string, size int64) bool {
+	if !nativeFileTypes[mediaType] || size <= 0 || size > maxRequestBytes {
+		return false
+	}
+	return sizeRefusal(mediaType, base64.StdEncoding.EncodedLen(int(size)), int(size)) == nil
 }
 
 type wireBlob struct {
