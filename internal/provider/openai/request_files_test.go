@@ -213,7 +213,7 @@ func TestCompatHostRefusesAnAttachmentInsteadOfAnInvalidPart(t *testing.T) {
 }
 
 // attachmentRequest is one user turn: the given blocks in order, nothing else.
-func attachmentRequest(routeTypeID, model string, blocks ...seam.ContentBlock) seam.DispatchRequest {
+func attachmentRequest(routeTypeID seam.OpaqueID, model string, blocks ...seam.ContentBlock) seam.DispatchRequest {
 	req := seam.DispatchRequest{Binding: seam.BindingCoordinate{RouteTypeID: routeTypeID, VendorModelID: model}}
 	req.Command.Input = seam.Content{Blocks: blocks}
 	return req

@@ -162,7 +162,7 @@ func responsesContent(parts []wirePart) []map[string]any {
 // native OpenAI content part: the API route (input_file on Responses, a file
 // part on Chat Completions) and the subscription Responses route. A compat
 // host speaks the Chat Completions shape without taking one, so it is not one.
-func openAIAttachmentRoute(routeTypeID string) bool {
+func openAIAttachmentRoute(routeTypeID seam.OpaqueID) bool {
 	return routeTypeID == RouteType || routeTypeID == SubscriptionRouteType
 }
 

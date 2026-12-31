@@ -78,6 +78,7 @@ func TestClassifyDecidesFromBytesAndName(t *testing.T) {
 		{"gzip", "logs", []byte("\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03log body"), "application/gzip", true},
 		{"wav audio", "voice.wav", wavBytes(), "audio/wav", true},
 		{"mp3 audio", "track.mp3", append([]byte("ID3\x04\x00\x00\x00\x00\x00\x00"), 0xff, 0xfb, 0x90, 0x00), "audio/mpeg", true},
+		{"mpeg program stream", "movie.mpg", []byte("\x00\x00\x01\xba\x44\x00"), "video/mpeg", true},
 		{"mp4 video", "clip.mp4", mp4Bytes(), "video/mp4", true},
 		{"unnamed mp4", "recording", mp4Bytes(), "video/mp4", true},
 		{"matroska video", "movie.mkv", []byte("\x1a\x45\xdf\xa3\x93\x42\x82\x88matroska"), "video/x-matroska", true},

@@ -240,6 +240,8 @@ func nameMatchesBytes(ext, mediaType, detected string, data []byte) bool {
 		return ext == ".aac"
 	case len(data) >= 2 && data[0] == 0xff && data[1]&0xe0 == 0xe0 && data[1]&0x06 != 0:
 		return ext == ".mp3"
+	case bytes.HasPrefix(data, []byte("\x00\x00\x01\xba")), bytes.HasPrefix(data, []byte("\x00\x00\x01\xb3")):
+		return mediaType == "video/mpeg"
 	case bytes.HasPrefix(data, []byte("FLV\x01")):
 		return ext == ".flv"
 	}
