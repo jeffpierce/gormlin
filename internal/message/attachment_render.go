@@ -33,21 +33,19 @@ func (m *documentMaterializer) nativeBlock(b seam.ContentBlock, ref objects.Ref)
 	return b, nil
 }
 
-// textBlock carries a text or code file verbatim. Bytes that turn out not to be
-// UTF-8 text are never copied into the message: the file goes by local copy.
-func (m *documentMaterializer) textBlock(b seam.ContentBlock, ref objects.Ref) (seam.ContentBlock, error) {
+// textBlock renders a candidate only. The caller checks its escaped size
+// before reporting delivery. Never include binary bytes in a text candidate.
+func (m *documentMaterializer) textBlock(b seam.ContentBlock, ref objects.Ref) (seam.ContentBlock, bool, error) {
 	data, err := m.read(ref)
 	if err != nil {
-		return b, err
+		return b, false, err
 	}
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		m.receipt(b, "local_copy", "reason", localReasonBinary)
-		return m.localCopy(b, ref, localReasonBinary), nil
+		return b, false, nil
 	}
-	m.receipt(b, "text_verbatim")
 	return seam.ContentBlock{Type: seam.ContentBlockText, Text: fmt.Sprintf(
 		"\n[Attached file %q (%s, %d bytes)]\n%s\n[End of attached file %q]\n",
-		boundedName(b.Filename), b.MediaType, b.Size, data, boundedName(b.Filename))}, nil
+		b.Filename, b.MediaType, b.Size, data, b.Filename)}, true, nil
 }
 
 // localCopy names the file the request body cannot carry: its own name, media
