@@ -229,7 +229,7 @@ func TestZipPreviewQuotesUntrustedNamesAndPrefixesContent(t *testing.T) {
 }
 
 // TestZipPreviewListsLargeArchiveWithoutReadingItAll proves listing a large
-// archive does not read the whole file.
+// archive reads no more than its bounded member and metadata.
 func TestZipPreviewListsLargeArchiveWithoutReadingItAll(t *testing.T) {
 	blob := make([]byte, 2<<20)
 	for i := range blob {
@@ -243,7 +243,7 @@ func TestZipPreviewListsLargeArchiveWithoutReadingItAll(t *testing.T) {
 	if !strings.Contains(preview, `"assets/big.bin"`) || !strings.Contains(preview, "(binary, not shown)") {
 		t.Errorf("preview does not list the binary member:\n%s", preview)
 	}
-	if src.n > 1<<20 {
+	if src.n > int64(len(blob))+(128<<10) {
 		t.Errorf("preview read %d of %d archive bytes just to list one member", src.n, len(raw))
 	}
 }

@@ -22,7 +22,7 @@ import (
 // line-prefixed, and every limit that was hit is named. The caller logs this with
 // its attachment receipt, so the receipt says what was read and left out. Limits,
 // whichever comes first: zipPreviewMaxEntries, zipPreviewMaxRendered output
-// bytes, zipPreviewMaxEntryBytes per member, zipPreviewMaxInflated bytes
+// bytes, zipPreviewMaxEntryBytes retained per member, zipPreviewMaxInflated bytes
 // decompressed in total, and ctx cancellation.
 func zipPreview(ctx context.Context, src io.ReaderAt, size int64) string {
 	body := &zipPreviewBuffer{limit: zipPreviewMaxRendered - zipPreviewTailReserve}
@@ -73,22 +73,18 @@ func zipPreview(ctx context.Context, src io.ReaderAt, size int64) string {
 			continue
 		}
 		entry := zipPreviewEntry{index: len(shown) + 1, name: f.Name, size: f.UncompressedSize64}
-		if remaining := int64(zipPreviewMaxInflated) - inflated; remaining > 0 {
-			limit := int64(zipPreviewMaxEntryBytes)
-			if remaining < limit {
-				limit = remaining
-			}
-			data, truncated, readErr := readZipPreviewEntry(ctx, f, limit)
-			inflated += int64(len(data))
-			entry.read = readErr == nil
-			entry.truncated = truncated
+		if remaining := int64(zipPreviewMaxInflated) - inflated; remaining > 0 && !budgetHit {
+			data, count, text, complete, readErr := readZipPreviewEntry(ctx, f, remaining)
+			inflated += count
+			entry.read = complete
 			entry.err = readErr
-			if len(data) > 0 {
-				if chunk, isText := zipPreviewText(data, truncated); isText {
-					entry.text, entry.data = true, chunk
-				}
-			} else if entry.size == 0 && readErr == nil {
-				entry.text = true
+			entry.text = text && complete && readErr == nil
+			entry.truncated = uint64(len(data)) < entry.size
+			if entry.text {
+				entry.data, _ = zipPreviewText(data, entry.truncated)
+			}
+			if !complete && readErr == nil {
+				budgetHit = true
 			}
 		} else {
 			budgetHit = true
@@ -178,33 +174,6 @@ type zipPreviewEntry struct {
 	data      []byte
 	truncated bool
 	err       error
-}
-
-// readZipPreviewEntry inflates at most limit bytes of one member. A short read
-// is not an error: the caller reports it as a truncated member.
-func readZipPreviewEntry(ctx context.Context, f *zip.File, limit int64) (data []byte, truncated bool, err error) {
-	if limit <= 0 {
-		return nil, false, nil
-	}
-	rc, err := f.Open()
-	if err != nil {
-		return nil, false, fmt.Errorf("open: %w", err)
-	}
-	data, readErr := io.ReadAll(io.LimitReader(&zipContextReader{ctx: ctx, src: rc}, limit))
-	closeErr := rc.Close()
-	if readErr != nil {
-		return data, false, fmt.Errorf("read: %w", readErr)
-	}
-	if closeErr != nil {
-		return data, false, fmt.Errorf("close: %w", closeErr)
-	}
-	if err := ctx.Err(); err != nil {
-		return data, false, err
-	}
-	if uint64(len(data)) < f.UncompressedSize64 {
-		return data, true, nil
-	}
-	return data, false, nil
 }
 
 // zipPreviewText reports whether b is UTF-8 text with no NUL byte, the same rule
