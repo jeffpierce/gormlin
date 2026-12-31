@@ -19,7 +19,7 @@ import (
 // local copy for an archive; or a local-copy note naming the store path and
 // the fs.read virtual path when no provider field can carry the file. Bytes
 // become chat text only when they really are UTF-8 text. When the inline
-// budget cannot hold every attachment the newest keep their place and older
+// budget cannot hold every attachment, fitting newer ones keep their place and other
 // ones go by local copy: nothing is dropped.
 const (
 	reasonAttachmentUnreadable = "attachment_object_unavailable"

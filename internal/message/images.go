@@ -47,10 +47,6 @@ func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdap
 }
 
 func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest, providerRejected bool) (seam.DispatchRequest, imageReplayReport, error) {
-	req, err := a.materializeAttachmentDocuments(ctx, adapter, req)
-	if err != nil {
-		return req, imageReplayReport{}, err
-	}
 	delivery := imageDeliveryFor(adapter, req)
 	newest := findNewestMessage(req)
 	model, basis := req.Binding.VendorModelID, imageBasis(adapter, req)
@@ -84,6 +80,10 @@ func (a *Authority) hydrateRequestImages(ctx context.Context, adapter seam.Provi
 		toolNames: make(map[seam.OpaqueID]string), computerUsePlan: computerUsePlan}
 	hydrated, err := h.request(req)
 	h.logChildImages(ctx, a.imageLog(req), req.Command.OperationID)
+	if err != nil {
+		return req, imageReplayReport{}, err
+	}
+	hydrated, err = a.materializeAttachmentDocumentsWithImages(ctx, adapter, hydrated, h.tally.sentBytes, h.tally.sentObjects)
 	if err != nil {
 		return req, imageReplayReport{}, err
 	}
