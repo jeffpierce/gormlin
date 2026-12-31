@@ -132,8 +132,10 @@ func TestChatCompletionsKeepsAttachmentOrderInAMixedTurn(t *testing.T) {
 
 func TestChatCompletionsCarriesAudioAsInputAudio(t *testing.T) {
 	for _, tc := range []struct{ mediaType, format string }{{"audio/wav", "wav"}, {"audio/mpeg", "mp3"}} {
-		body, _, err := encodeRequest(attachmentRequest(RouteType, "gpt-4o-audio-preview",
-			hydratedBlock(t, seam.ContentBlockAudio, "clip", tc.mediaType, "RIFF"+tc.format)), nil)
+		req := attachmentRequest(RouteType, "gpt-4o-audio-preview",
+			hydratedDocument(t, "clip", tc.mediaType, "RIFF"+tc.format))
+		req.RouteModel = &seam.RouteModelCoordinate{Capabilities: &seam.ModelCapabilities{InputModalities: []string{"text", "audio"}}}
+		body, _, err := encodeRequest(req, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,19 +164,23 @@ func TestChatCompletionsCarriesAudioAsInputAudio(t *testing.T) {
 	}
 }
 
-func TestResponsesAPICarriesAudioAsInputAudio(t *testing.T) {
-	raw := responsesBody(t, attachmentRequest(RouteType, "gpt-6-luna",
-		hydratedBlock(t, seam.ContentBlockAudio, "clip", "audio/wav", "RIFFwav")))
-	parts := responsesContentParts(t, raw, "user")
-	if len(parts) != 1 || rawField(parts[0], "type") != "input_audio" {
-		t.Fatalf("the audio turn went as %v", parts)
+func TestAudioIsRefusedWithoutChatAudioCapability(t *testing.T) {
+	block := hydratedDocument(t, "clip.wav", "audio/wav", "RIFFwav")
+	for _, req := range []seam.DispatchRequest{
+		attachmentRequest(RouteType, "gpt-6-luna", block),
+		attachmentRequest(SubscriptionRouteType, "gpt-6.2", block),
+		attachmentRequest(RouteType, "gpt-4o-audio-preview", block),
+	} {
+		if _, _, err := encodeRequest(req, nil); err == nil {
+			t.Fatalf("accepted audio without chat audio capability: %+v", req.Binding)
+		}
 	}
-	var audio struct{ Data, Format string }
-	if err := json.Unmarshal(parts[0]["input_audio"], &audio); err != nil {
-		t.Fatal(err)
+	prepared := []byte(`{"model":"gpt-6","messages":[{"role":"user","parts":[{"type":"audio","file_data":"AAAA","filename":"wav"}]}]}`)
+	if _, err := encodeResponsesRequest(prepared); err == nil {
+		t.Fatal("Responses accepted prepared audio")
 	}
-	if audio.Format != "wav" || audio.Data != base64.StdEncoding.EncodeToString([]byte("RIFFwav")) {
-		t.Fatalf("input_audio = %+v", audio)
+	if _, err := encodeSubscriptionResponsesRequest(prepared); err == nil {
+		t.Fatal("subscription Responses accepted prepared audio")
 	}
 }
 

@@ -133,14 +133,22 @@ func hasAttachmentPart(parts []wirePart) bool {
 	return false
 }
 
+// Responses has no input_audio content part. Reject even malformed prepared requests.
+func hasAudioPart(parts []wirePart) bool {
+	for _, p := range parts {
+		if p.Type == "audio" {
+			return true
+		}
+	}
+	return false
+}
+
 // responsesContent renders ordered parts as Responses input content.
 func responsesContent(parts []wirePart) []map[string]any {
 	out := make([]map[string]any, 0, len(parts))
 	for _, p := range parts {
 		if p.Type == "file" {
 			out = append(out, map[string]any{"type": "input_file", "file_data": p.FileData, "filename": p.Filename})
-		} else if p.Type == "audio" {
-			out = append(out, map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": p.FileData, "format": p.Filename}})
 		} else if p.Type == "image" {
 			out = append(out, map[string]any{"type": "input_image", "image_url": p.ImageURL})
 		} else if p.Text != "" {
@@ -166,50 +174,7 @@ func (b *requestBuilder) sendsAttachment(role string) bool {
 // attachmentPart renders one attached file as the ordered part its endpoint
 // takes: a document as a file part, audio as input_audio.
 func attachmentPart(block seam.ContentBlock) (wirePart, error) {
-	if block.Type == seam.ContentBlockAudio {
-		return audioInputPart(block)
-	}
 	return subscriptionFilePart(block)
-}
-
-// maxOpenAIAudioBytes matches the per-file bound the attachment path already
-// applies; the whole request body stays under the same 32 MiB bound.
-const maxOpenAIAudioBytes = 20_000_000
-
-// audioFormat names the format token OpenAI's input_audio takes, or false for
-// an audio type it does not take, so no invalid format is ever sent.
-func audioFormat(mediaType string) (string, bool) {
-	switch mediaType {
-	case "audio/wav", "audio/wave", "audio/x-wav":
-		return "wav", true
-	case "audio/mpeg", "audio/mp3", "audio/x-mpeg":
-		return "mp3", true
-	}
-	return "", false
-}
-
-// audioInputPart carries a hydrated audio block as input_audio: its bare base64
-// data and its format token.
-func audioInputPart(block seam.ContentBlock) (wirePart, error) {
-	format, ok := audioFormat(block.MediaType)
-	if !ok {
-		return wirePart{}, refuseDetail("file_type_unsupported", "audio media type "+strconv.Quote(block.MediaType)+" has no input_audio format")
-	}
-	var payload struct{ Encoding, Data string }
-	if len(block.Data) == 0 || json.Unmarshal(block.Data, &payload) != nil || payload.Encoding != "base64" || payload.Data == "" {
-		return wirePart{}, refuseDetail("file_data_invalid", "audio has no hydrated base64 data")
-	}
-	decoded, err := base64.StdEncoding.Strict().DecodeString(payload.Data)
-	if err != nil || len(decoded) == 0 {
-		return wirePart{}, refuseDetail("file_data_invalid", "hydrated audio base64 does not decode")
-	}
-	if len(decoded) > maxOpenAIAudioBytes {
-		return wirePart{}, refuseDetail("file_too_large", fmt.Sprintf("audio is %d bytes, over the %d byte limit", len(decoded), maxOpenAIAudioBytes))
-	}
-	if block.Size > 0 && int64(len(decoded)) != block.Size {
-		return wirePart{}, refuseDetail("file_data_invalid", fmt.Sprintf("decoded size %d does not match declared size %d", len(decoded), block.Size))
-	}
-	return wirePart{Type: "audio", FileData: payload.Data, Filename: format}, nil
 }
 
 // chatMessages rewrites messages carrying an attachment with Chat Completions

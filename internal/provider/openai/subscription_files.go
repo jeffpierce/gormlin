@@ -32,8 +32,8 @@ func hasFilePart(parts []wirePart) bool {
 //
 // What the endpoints take (OpenAI file-inputs guide, 2026-12-31):
 //   - the subscription and API Responses endpoints take PDF, the Office and
-//     Google document/spreadsheet/presentation formats, CSV/TSV/IIF and
-//     text/code as input_file (subscriptionFilePart builds the part);
+//     Google document/spreadsheet/presentation formats and CSV/TSV/IIF as
+//     input_file (plain text/code stays inline);
 //   - Chat Completions takes PDF as a file and WAV/MP3 as input_audio, the
 //     audio only on a model whose listed input modalities include "audio".
 //
@@ -50,6 +50,9 @@ func (a *Adapter) SupportsFileInputFor(req seam.DispatchRequest, b seam.ContentB
 }
 
 func fileInputChoice(req seam.DispatchRequest, b seam.ContentBlock) (bool, string) {
+	if !openAIAttachmentRoute(req.Binding.RouteTypeID) {
+		return false, "route_without_native_files"
+	}
 	if b.Type != seam.ContentBlockDocument && b.Type != seam.ContentBlockAudio {
 		return false, "not_a_file_block"
 	}
@@ -117,22 +120,17 @@ func audioFormat(mediaType string) string {
 	return ""
 }
 
-// richDocumentType reports the document, spreadsheet, presentation and
-// text/code media types the Responses endpoints accept as input_file.
+// richDocumentType reports rich documents and spreadsheets sent as input_file.
+// Other text/code is delivered inline by the message authority.
 func richDocumentType(mediaType string) bool {
-	if strings.HasPrefix(mediaType, "text/") {
-		return true
-	}
 	switch mediaType {
-	case "application/json", "application/xml", "application/yaml", "application/x-yaml",
-		"application/toml", "application/sql", "application/javascript", "application/typescript",
-		"application/msword", "application/rtf",
+	case "text/csv", "text/tab-separated-values", "application/msword", "application/rtf",
 		"application/vnd.ms-excel", "application/vnd.ms-powerpoint",
 		"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 		"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 		"application/vnd.openxmlformats-officedocument.presentationml.presentation",
 		"application/vnd.oasis.opendocument.text",
-		"application/vnd.apple.pages", "application/vnd.apple.numbers", "application/vnd.apple.keynote",
+		"application/vnd.apple.pages", "application/vnd.apple.keynote",
 		"application/vnd.google-apps.document", "application/vnd.google-apps.spreadsheet",
 		"application/vnd.google-apps.presentation":
 		return true
