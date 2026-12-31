@@ -25,6 +25,9 @@ const (
 	geminiPDFInlineLimit = 50_000_000
 )
 
+// AttachmentWireLimits uses the same bound as the final single JSON body.
+func (*Adapter) AttachmentWireLimits() (int64, bool) { return maxRequestBytes, false }
+
 func providerInlineLimit(mediaType string) int {
 	if mediaType == "application/pdf" {
 		return geminiPDFInlineLimit

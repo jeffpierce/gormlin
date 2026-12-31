@@ -21,11 +21,15 @@ func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter 
 		return req, nil
 	}
 	m := documentMaterializer{ctx: ctx, reader: attachmentReader(a.imageObjects), log: a.imageLog(req)}
-	bodyBytes, textExpansion := int64(32_000_000), int64(6)
-	if route, ok := adapter.(interface{ AttachmentWireLimits() (int64, int64) }); ok {
-		bodyBytes, textExpansion = route.AttachmentWireLimits()
+	bodyBytes, nested := int64(32_000_000), false
+	if route, ok := adapter.(interface{ AttachmentWireLimits() (int64, bool) }); ok {
+		bodyBytes, nested = route.AttachmentWireLimits()
 	}
-	wire := attachmentWire{nested: textExpansion == 7, binding: req.Binding}
+	wire := attachmentWire{nested: nested, binding: req.Binding}
+	textExpansion := int64(6) // Worst case for an unread ZIP preview.
+	if nested {
+		textExpansion++
+	}
 	promptBytes := wire.prompt(ctx, req)
 	// Each separately encoded image may need its own base64 padding.
 	imageWire := 4*((imageBytes+2)/3) + 4*int64(imageCount)
