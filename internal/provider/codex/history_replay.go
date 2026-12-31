@@ -15,3 +15,14 @@ func (*FactoryAdapter) ReplaysHistoryFor(req seam.DispatchRequest) bool { return
 func (*ManagedAdapter) ReplaysHistoryFor(req seam.DispatchRequest) bool { return replaysHistory(req) }
 
 func replaysHistory(seam.DispatchRequest) bool { return false }
+
+// AttachmentWireLimits leaves the same frame margin as fitImageInputs. A
+// structured context travels as JSON inside a JSON string: '<' can become
+// \u003c in the packet and \\u003c on the wire (seven bytes, not six).
+func (*Adapter) AttachmentWireLimits() (int64, int64)        { return attachmentWireLimits() }
+func (*FactoryAdapter) AttachmentWireLimits() (int64, int64) { return attachmentWireLimits() }
+func (*ManagedAdapter) AttachmentWireLimits() (int64, int64) { return attachmentWireLimits() }
+
+func attachmentWireLimits() (bodyBytes, textExpansion int64) {
+	return codexFrameBytes - frameMarginBytes, 7
+}

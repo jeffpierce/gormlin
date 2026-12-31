@@ -17,9 +17,14 @@ type documentMaterializer struct {
 // newest first so an oversized file cannot displace a file that would fit.
 func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest, imageBytes int64, imageCount int) (seam.DispatchRequest, error) {
 	m := documentMaterializer{ctx: ctx, reader: attachmentReader(a.imageObjects), log: a.imageLog(req)}
-	// Leave 2 MB of the smallest 32 MB request body for metadata and prompts.
+	// Leave 2 MB for metadata and prompts. Framed routes can have both a
+	// smaller body and more escaping than a single JSON request.
+	bodyBytes, textExpansion := int64(32_000_000), int64(6)
+	if route, ok := adapter.(interface{ AttachmentWireLimits() (int64, int64) }); ok {
+		bodyBytes, textExpansion = route.AttachmentWireLimits()
+	}
 	// Each image's separate base64 encoding can add up to four padding bytes.
-	wireLeft := max(int64(30_000_000)-4*((imageBytes+2)/3)-4*int64(imageCount), 0)
+	wireLeft := max(bodyBytes-2_000_000-4*((imageBytes+2)/3)-4*int64(imageCount), 0)
 	inlineLeft, archiveLeft := int64(attachmentInlineBudget), int64(1<<20)
 	for _, b := range detachedDocuments(&req) {
 		if err := ctx.Err(); err != nil {
@@ -33,11 +38,11 @@ func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter 
 		reason := localReasonBudget
 		switch form {
 		case formArchive:
-			// Reserve the full preview plus its note; JSON may escape a byte as \u00xx.
+			// Reserve the full escaped preview plus its note.
 			const preview = zipPreviewMaxRendered + 4096
-			if preview <= archiveLeft && 6*preview <= wireLeft {
+			if preview <= archiveLeft && textExpansion*preview <= wireLeft {
 				archiveLeft -= preview
-				wireLeft -= 6 * preview
+				wireLeft -= textExpansion * preview
 				m.receipt(*b, "archive_preview", "reason", localReasonArchive)
 				*b = m.localCopy(*b, ref, localReasonArchive)
 				continue
@@ -45,7 +50,7 @@ func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter 
 		case formNative, formText:
 			wire := 4 * ((b.Size + 2) / 3)
 			if form == formText {
-				wire = 6 * b.Size
+				wire = textExpansion * b.Size
 			}
 			if b.Size <= inlineLeft && wire <= wireLeft {
 				inlineLeft -= b.Size
@@ -66,7 +71,7 @@ func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter 
 				reason = localReasonUnknown
 			}
 		}
-		m.receipt(*b, "local_copy", "reason", reason)
+		m.receipt(*b, "local_copy", "reason", reason, "wire_bytes_remaining", wireLeft, "text_expansion", textExpansion)
 		*b = m.localCopy(*b, ref, reason)
 	}
 	return req, nil
