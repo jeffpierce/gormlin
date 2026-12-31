@@ -233,6 +233,9 @@ func (b *requestBuilder) turn(role string, content seam.Content) error {
 			if !b.sendsAttachment(role) {
 				return refuse("unsupported_content_block")
 			}
+			if ok, reason := fileInputChoice(seam.DispatchRequest{Binding: b.binding, RouteModel: b.route}, block); !ok {
+				return refuseDetail("file_type_unsupported", reason)
+			}
 			part, err := attachmentPart(block)
 			if err != nil {
 				return err
