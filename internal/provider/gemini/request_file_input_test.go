@@ -20,7 +20,7 @@ import (
 // Google takes audio, video and documents as inlineData
 // (ai.google.dev/gemini-api/docs/video-understanding, read 2026-12-31). Types
 // the encoder drops must answer false: ZIP and Office documents are not Gemini
-// file inputs, and neither is the video/quicktime name the OS gives a .mov.
+// file inputs; common OS video names are normalized at the provider boundary.
 
 const geminiFileInputModel = "models/gemini-2.5-flash"
 
@@ -159,11 +159,10 @@ func TestTextFileStaysInlineTextAndIsNotClaimedAsFileInput(t *testing.T) {
 
 // The other half of the contract: what the capability refuses, the encoder must
 // also refuse, and it must say so on the wire as the explicit text note. ZIP is
-// not a Gemini input; neither is an Office document, and video/quicktime is the
-// OS name Gemini's video list does not document.
+// not a Gemini input; neither is an Office document.
 func TestUnclaimedMediaIsWithheldByTheEncoder(t *testing.T) {
 	adapter := &Adapter{}
-	for _, mediaType := range []string{"application/zip", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "video/quicktime", "application/octet-stream", "image/bmp"} {
+	for _, mediaType := range []string{"application/zip", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/octet-stream", "image/bmp"} {
 		t.Run(mediaType, func(t *testing.T) {
 			block := hydratedFileBlock(seam.ContentBlockDocument, mediaType, "file.bin", "marker bytes")
 			if adapter.SupportsFileInputFor(seam.DispatchRequest{}, block) {
@@ -238,5 +237,23 @@ func TestNativeAudioFromAToolResultStillTravels(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "audio/mpeg") {
 		t.Fatal("the tool result audio did not reach the wire as audio/mpeg")
+	}
+}
+
+func TestNativeVideoMIMENormalization(t *testing.T) {
+	adapter := &Adapter{}
+	for _, tc := range []struct{ input, wire string }{
+		{"video/quicktime", "video/mov"}, {"video/x-msvideo", "video/avi"}, {"video/x-ms-wmv", "video/wmv"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			block := hydratedFileBlock(seam.ContentBlockDocument, tc.input, "clip", "video marker bytes")
+			if !adapter.SupportsFileInputFor(seam.DispatchRequest{}, block) {
+				t.Fatal("native video declined")
+			}
+			blob, _, _, refusal := inlineBlob(block)
+			if refusal != nil || blob.MimeType != tc.wire {
+				t.Fatalf("blob = %+v, refusal = %+v; want %s", blob, refusal, tc.wire)
+			}
+		})
 	}
 }

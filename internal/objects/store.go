@@ -17,7 +17,7 @@ const MaxSize int64 = 32 << 20
 // accepts (128 MiB). It is the per-store Limit of the scoped copy a document
 // attachment is published to and read through, so a file that large survives
 // the store; the bound for every other object stays MaxSize.
-const MaxAttachmentSize int64 = 128 << 20
+const MaxAttachmentSize = 128 << 20
 
 const (
 	CodeMissing   = "missing"

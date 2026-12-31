@@ -102,10 +102,25 @@ func (*Adapter) SupportsFileInputFor(_ seam.DispatchRequest, b seam.ContentBlock
 // both Google's documented inline limit for it and Gormlin's own encoded
 // request bound? The same sizeRefusal is used, so the two checks cannot drift.
 func nativeFileFits(mediaType string, size int64) bool {
+	mediaType = geminiMediaType(mediaType)
 	if !nativeFileTypes[mediaType] || size <= 0 || size > maxRequestBytes {
 		return false
 	}
 	return sizeRefusal(mediaType, base64.StdEncoding.EncodedLen(int(size)), int(size)) == nil
+}
+
+// Google uses these video MIME spellings in its inline input API.
+func geminiMediaType(mediaType string) string {
+	switch mediaType {
+	case "video/quicktime":
+		return "video/mov"
+	case "video/x-msvideo":
+		return "video/avi"
+	case "video/x-ms-wmv":
+		return "video/wmv"
+	default:
+		return mediaType
+	}
 }
 
 type wireBlob struct {
@@ -121,7 +136,7 @@ type mediaRefusal struct{ reason, detail string }
 // blob. Only the transient dispatch copy carries bytes; canonical content keeps
 // its object reference.
 func inlineBlob(block seam.ContentBlock) (wireBlob, int, bool, *mediaRefusal) {
-	mediaType := block.MediaType
+	mediaType := geminiMediaType(block.MediaType)
 	if mediaType != "image/gif" && !inlineTypes[mediaType] {
 		return wireBlob{}, 0, false, &mediaRefusal{"image_type_unsupported", "media type " + strconv.Quote(mediaType) + " is not accepted by Gemini"}
 	}
