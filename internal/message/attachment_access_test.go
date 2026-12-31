@@ -229,7 +229,7 @@ func TestAttachmentAccessRefusesChangedObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("replaced"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("short"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	readRefused(t, read(ctx, ref.Digest, 0, 0))
