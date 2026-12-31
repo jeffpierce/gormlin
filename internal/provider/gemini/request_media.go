@@ -8,6 +8,7 @@ import (
 	"image/gif"
 	"image/png"
 	"strconv"
+	"strings"
 
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -85,10 +86,17 @@ var inlineTypes = func() map[string]bool {
 // true means inlineBlob will emit an inlineData part for exactly this block,
 // false means the encoder would withhold it. Text is not claimed here, and
 // images keep the image path's own preparation; a document block carrying an
-// image type is still carried natively. req is accepted for the shared
-// optional capability signature: this route narrows nothing per request, since
-// a model's input modalities are published by discovery (capabilitiesFor).
-func (*Adapter) SupportsFileInputFor(_ seam.DispatchRequest, b seam.ContentBlock) bool {
+// image type is still carried natively. Explicit text-only bindings decline audio and video.
+func (a *Adapter) SupportsFileInputFor(req seam.DispatchRequest, b seam.ContentBlock) bool {
+	if req.RouteModel != nil && req.RouteModel.Capabilities != nil {
+		modalities := req.RouteModel.Capabilities.InputModalities
+		if len(modalities) == 1 && strings.EqualFold(strings.TrimSpace(modalities[0]), "text") && (strings.HasPrefix(b.MediaType, "audio/") || strings.HasPrefix(b.MediaType, "video/")) {
+			if a != nil && a.log != nil {
+				a.log.Info("gemini file input choice", "native", false, "reason", "model_text_only", "media_type", b.MediaType)
+			}
+			return false
+		}
+	}
 	switch b.Type {
 	case seam.ContentBlockDocument, seam.ContentBlockAudio, seam.ContentBlockImage:
 		return nativeFileFits(b.MediaType, b.Size)
