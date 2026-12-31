@@ -39,6 +39,7 @@ func (a *Authority) hydrateImages(ctx context.Context, adapter seam.ProviderAdap
 	if adapterReplaysHistory(adapter, req) {
 		return a.hydrateRequestImages(ctx, adapter, req, providerRejected)
 	}
+	ctx = withAttachmentSeedBudget(ctx, req)
 	history := req.History.Entries
 	req.History.Entries = nil
 	hydrated, report, err := a.hydrateRequestImages(ctx, adapter, req, providerRejected)

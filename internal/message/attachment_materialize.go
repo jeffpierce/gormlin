@@ -16,17 +16,25 @@ type documentMaterializer struct {
 // materializeAttachmentDocuments changes only the detached user blocks. Walk
 // newest first so an oversized file cannot displace a file that would fit.
 func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest, imageBytes int64, imageCount int) (seam.DispatchRequest, error) {
+	docs := detachedDocuments(&req)
+	if len(docs) == 0 {
+		return req, nil
+	}
 	m := documentMaterializer{ctx: ctx, reader: attachmentReader(a.imageObjects), log: a.imageLog(req)}
-	// Leave 2 MB for metadata and prompts. Framed routes can have both a
-	// smaller body and more escaping than a single JSON request.
 	bodyBytes, textExpansion := int64(32_000_000), int64(6)
 	if route, ok := adapter.(interface{ AttachmentWireLimits() (int64, int64) }); ok {
 		bodyBytes, textExpansion = route.AttachmentWireLimits()
 	}
-	// Each image's separate base64 encoding can add up to four padding bytes.
-	wireLeft := max(bodyBytes-2_000_000-4*((imageBytes+2)/3)-4*int64(imageCount), 0)
+	wire := attachmentWire{nested: textExpansion == 7, binding: req.Binding}
+	promptBytes := wire.prompt(ctx, req)
+	// Each separately encoded image may need its own base64 padding.
+	imageWire := 4*((imageBytes+2)/3) + 4*int64(imageCount)
+	wireLeft := max(bodyBytes-promptBytes-imageWire, 0)
 	inlineLeft, archiveLeft := int64(attachmentInlineBudget), int64(1<<20)
-	for _, b := range detachedDocuments(&req) {
+	// Even a failed text candidate costs a read. Bound those reads across the
+	// whole replay independently of the bytes actually delivered inline.
+	textReadLeft := int64(attachmentInlineBudget)
+	for _, b := range docs {
 		if err := ctx.Err(); err != nil {
 			return req, err
 		}
@@ -36,6 +44,7 @@ func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter 
 		}
 		form := attachmentDelivery(adapter, req, *b)
 		reason := localReasonBudget
+		var textWire int64
 		switch form {
 		case formArchive:
 			// Reserve the full escaped preview plus its note.
@@ -47,23 +56,37 @@ func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter 
 				*b = m.localCopy(*b, ref, localReasonArchive)
 				continue
 			}
-		case formNative, formText:
-			wire := 4 * ((b.Size + 2) / 3)
-			if form == formText {
-				wire = textExpansion * b.Size
-			}
-			if b.Size <= inlineLeft && wire <= wireLeft {
+		case formNative:
+			encoded := 4 * ((b.Size + 2) / 3)
+			if b.Size <= inlineLeft && encoded <= wireLeft {
 				inlineLeft -= b.Size
-				wireLeft -= wire
-				if form == formNative {
-					*b, err = m.nativeBlock(*b, ref)
-				} else {
-					*b, err = m.textBlock(*b, ref)
-				}
+				wireLeft -= encoded
+				*b, err = m.nativeBlock(*b, ref)
 				if err != nil {
 					return req, err
 				}
 				continue
+			}
+		case formText:
+			// A JSON string cannot be shorter than the original UTF-8.
+			if b.Size <= min(inlineLeft, wireLeft, textReadLeft) {
+				textReadLeft -= b.Size
+				candidate, valid, err := m.textBlock(*b, ref)
+				if err != nil {
+					return req, err
+				}
+				if !valid {
+					reason = localReasonBinary
+				} else {
+					textWire = wire.text(candidate.Text)
+				}
+				if valid && textWire <= wireLeft {
+					inlineLeft -= b.Size
+					wireLeft -= textWire
+					m.receipt(*b, "text_verbatim", "escaped_bytes", textWire, "wire_bytes_remaining", wireLeft)
+					*b = candidate
+					continue
+				}
 			}
 		case formLocal:
 			reason = localReasonRoute
@@ -71,7 +94,9 @@ func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter 
 				reason = localReasonUnknown
 			}
 		}
-		m.receipt(*b, "local_copy", "reason", reason, "wire_bytes_remaining", wireLeft, "text_expansion", textExpansion)
+		m.receipt(*b, "local_copy", "reason", reason, "wire_bytes_remaining", wireLeft,
+			"prompt_reserved_bytes", promptBytes, "image_wire_bytes", imageWire,
+			"candidate_text_wire_bytes", textWire, "text_read_bytes_remaining", textReadLeft)
 		*b = m.localCopy(*b, ref, reason)
 	}
 	return req, nil
