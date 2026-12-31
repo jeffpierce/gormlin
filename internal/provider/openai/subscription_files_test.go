@@ -181,3 +181,16 @@ func TestHasFilePartCountsAudio(t *testing.T) {
 		t.Fatal("text-only parts were counted")
 	}
 }
+
+func TestFileInputChoiceRejectsInvalidFilename(t *testing.T) {
+	req := subscriptionRequest("gpt-6.1-terra")
+	for _, name := range []string{"", "dir/file.pdf", strings.Repeat("\u754c", 85) + ".pdf"} {
+		block := attachment(t, seam.ContentBlockDocument, "application/pdf", name, []byte("%PDF"))
+		if ok, reason := fileInputChoice(req, block); ok || reason != "invalid_file_name" {
+			t.Fatalf("name %q: native=%v reason=%q", name, ok, reason)
+		}
+		if _, err := subscriptionFilePart(block); err == nil {
+			t.Fatalf("name %q encoded", name)
+		}
+	}
+}

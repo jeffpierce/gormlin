@@ -2,6 +2,7 @@ package imageimport
 
 import (
 	"bytes"
+	"encoding/binary"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -212,6 +213,12 @@ func zipNamedType(mediaType string) bool {
 }
 
 func nameMatchesBytes(ext, mediaType, detected string, data []byte) bool {
+	if mediaType == "application/vnd.ms-excel" && len(data) >= 8 {
+		id, size := binary.LittleEndian.Uint16(data), binary.LittleEndian.Uint16(data[2:])
+		if (id == 0x0009 && size == 4 || (id == 0x0209 || id == 0x0409) && size == 6 || id == 0x0809 && (size == 8 || size == 16)) && int(size)+4 <= len(data) {
+			return true
+		}
+	}
 	if bytes.HasPrefix(data, []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) {
 		return mediaType == "application/msword" || mediaType == "application/vnd.ms-excel" || mediaType == "application/vnd.ms-powerpoint"
 	}
@@ -224,6 +231,8 @@ func nameMatchesBytes(ext, mediaType, detected string, data []byte) bool {
 	case bytes.HasPrefix(data, []byte("RIFF")) && len(data) >= 12:
 		return (string(data[8:12]) == "WAVE" && mediaType == "audio/wav") ||
 			(string(data[8:12]) == "AVI " && mediaType == "video/x-msvideo")
+	case ext == ".mov" && len(data) >= 8 && (string(data[4:8]) == "moov" || string(data[4:8]) == "mdat") && (binary.BigEndian.Uint32(data[:4]) == 0 || binary.BigEndian.Uint32(data[:4]) >= 8):
+		return true
 	case len(data) >= 12 && string(data[4:8]) == "ftyp":
 		return ext == ".mp4" || ext == ".m4v" || ext == ".m4a" || ext == ".mov" || ext == ".3gp"
 	case bytes.HasPrefix(data, []byte("\x1a\x45\xdf\xa3")):

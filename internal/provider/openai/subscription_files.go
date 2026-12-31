@@ -56,6 +56,9 @@ func fileInputChoice(req seam.DispatchRequest, b seam.ContentBlock) (bool, strin
 	if b.Type != seam.ContentBlockDocument && b.Type != seam.ContentBlockAudio {
 		return false, "not_a_file_block"
 	}
+	if !validSubscriptionFilename(b.Filename) {
+		return false, "invalid_file_name"
+	}
 	if b.Size > maxSubscriptionFileBytes {
 		return false, "over_native_file_limit"
 	}
@@ -150,7 +153,7 @@ func boundedMediaType(mediaType string) string {
 // is the data itself. Audio keeps a bare base64 payload plus the input_audio
 // format token; every other file keeps the data URL form.
 func subscriptionFilePart(block seam.ContentBlock) (wirePart, error) {
-	if block.Filename == "" || strings.ContainsAny(block.Filename, "/\\\r\n") || len(block.Filename) > 255 {
+	if !validSubscriptionFilename(block.Filename) {
 		return wirePart{}, refuse("invalid_file_name")
 	}
 	var payload struct{ Encoding, Data string }
@@ -174,4 +177,8 @@ func subscriptionFilePart(block seam.ContentBlock) (wirePart, error) {
 		return wirePart{Type: "audio", FileData: payload.Data, Filename: format}, nil
 	}
 	return wirePart{Type: "file", Filename: block.Filename, FileData: "data:" + block.MediaType + ";base64," + payload.Data}, nil
+}
+
+func validSubscriptionFilename(name string) bool {
+	return name != "" && !strings.ContainsAny(name, "/\\\r\n") && len(name) <= 255
 }
