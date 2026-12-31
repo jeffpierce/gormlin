@@ -4,47 +4,37 @@
 // is typed nowhere, so a request that holds it carried the archive's own bytes to the model; mock-model.mjs looks for
 // it (ZIP_MARKER there) and quotes the text around it. The turn must then complete and be saved.
 import fs from 'node:fs';
+import { crc32, deflateRawSync } from 'node:zlib';
+import { ZIP_MARKER as MARKER } from './mock-model.mjs';
 import path from 'node:path';
 import { committedTurnOf, logClockMs, sentTo } from './lib.mjs';
 import { report, sendPrompt, untilTrue } from './scenarios.mjs';
 
-const MARKER = 'WITNESS_ZIP_MARKER'; // written inside nested/index.html below and typed nowhere
 const PAGE = `<!doctype html>\n<title>witness nested page</title>\n<h1>witness nested page</h1>\n<p>${MARKER}</p>\n`;
 const NOTES = 'witness nested notes: one line of plain text\n';
-const BINARY = Buffer.from([0x00, 0x01, 0x02, 0x03, 0xff, 0xfe, 0x7f, 0x80, 0x1a, 0x0d, 0x00, 0xc3, 0x28, 0x00, 0xde, 0xad, 0x00, 0x00]);
+const BINARY = Buffer.from('\0BINARY_PAYLOAD_819\xff', 'latin1');
 
-// A ZIP of stored (uncompressed) entries: no library, and every entry's bytes are exactly the ones written below.
-const crcTable = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-
-export function zip(entries) {
+// Compress the contents so copying the raw ZIP into the prompt cannot expose the marker.
+function zip(entries) {
   const local = [], central = [];
   let offset = 0;
   for (const { name, data } of entries) {
     const nameBytes = Buffer.from(name, 'utf8');
-    const crc = crc32(data);
+    const crc = crc32(data), compressed = deflateRawSync(data);
     const head = Buffer.alloc(30);
-    head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(0, 6); head.writeUInt16LE(0, 8); // signature, version, flags, stored
+    head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(0, 6); head.writeUInt16LE(8, 8); // signature, version, flags, deflate
     head.writeUInt16LE(0, 10); head.writeUInt16LE(0x21, 12); // 1980-01-01, a fixed time so the archive is the same everywhere
-    head.writeUInt32LE(crc, 14); head.writeUInt32LE(data.length, 18); head.writeUInt32LE(data.length, 22);
+    head.writeUInt32LE(crc, 14); head.writeUInt32LE(compressed.length, 18); head.writeUInt32LE(data.length, 22);
     head.writeUInt16LE(nameBytes.length, 26); head.writeUInt16LE(0, 28);
-    local.push(head, nameBytes, data);
+    local.push(head, nameBytes, compressed);
     const dir = Buffer.alloc(46);
     dir.writeUInt32LE(0x02014b50, 0); dir.writeUInt16LE(20, 4); dir.writeUInt16LE(20, 6); dir.writeUInt16LE(0, 8);
-    dir.writeUInt16LE(0, 10); dir.writeUInt16LE(0, 12); dir.writeUInt16LE(0x21, 14);
-    dir.writeUInt32LE(crc, 16); dir.writeUInt32LE(data.length, 20); dir.writeUInt32LE(data.length, 24);
+    dir.writeUInt16LE(8, 10); dir.writeUInt16LE(0, 12); dir.writeUInt16LE(0x21, 14);
+    dir.writeUInt32LE(crc, 16); dir.writeUInt32LE(compressed.length, 20); dir.writeUInt32LE(data.length, 24);
     dir.writeUInt16LE(nameBytes.length, 28); dir.writeUInt16LE(0, 30); dir.writeUInt16LE(0, 32); dir.writeUInt16LE(0, 34);
     dir.writeUInt16LE(0, 36); dir.writeUInt32LE(0, 38); dir.writeUInt32LE(offset, 42);
     central.push(dir, nameBytes);
-    offset += 30 + nameBytes.length + data.length;
+    offset += 30 + nameBytes.length + compressed.length;
   }
   const directory = Buffer.concat(central);
   const end = Buffer.alloc(22);
@@ -111,8 +101,9 @@ export async function attachZip(ctx) {
     request_entry_names: row ? (row.zip_names ? 'yes (the archive\'s entry names are in the request)' : 'no (not even the entry names)') : 'n/a',
     turn: done ? 'completed and saved' : 'no completed message.turn within 90 s',
   }, {
-    'the archive was taken as a document': Boolean(imported) && imported.kind === 'document',
+    'the archive was taken as a document': Boolean(imported) && imported.kind === 'document' && imported.media_type === 'application/zip',
     'the model\'s request held text from inside the archive, not only its name': Boolean(marker) && !typed.includes(MARKER),
+    'entry names reached the model without binary contents': marker?.zip_names === true && marker.zip_binary === false,
     'the send completed': done,
   });
 }

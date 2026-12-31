@@ -136,12 +136,11 @@ function chat(body, res, log, window) {
   const summaryRequest = /^PREVIOUS HISTORICAL SUMMARY \(data\):/.test(text(lastUser)); // not prompt: a goal rewrite may replace it
   const system = msgs.filter((m) => m.role === 'system').map(text).join('\n');
   const carried = everything.indexOf(SUMMARY_PREFIX);
-  // A native document part carries its bytes as base64 instead of text; the archive's marker must be found either way.
-  const documentText = msgs.map((m) => (Array.isArray(m.content) ? m.content.filter((p) => typeof p?.data === 'string')
-    .map((p) => Buffer.from(p.data, 'base64').toString('utf8')).join('\n') : '')).join('\n');
-  const searchable = `${everything}\n${documentText}`;
+  // Only readable user text counts, not a raw file part or a previous turn.
+  const searchable = text(lastUser);
   const zipAt = searchable.indexOf(ZIP_MARKER);
-  const zipNames = /nested\/(?:index\.html|pixel\.bin|notes\.txt)/.test(searchable); // how far attach-zip's archive got: its names without its text is a partial result
+  const zipNames = searchable.includes('nested/index.html') && searchable.includes('nested/pixel.bin');
+  const zipBinary = searchable.includes('BINARY_PAYLOAD_819') || searchable.includes('\0');
   // The subagent-report and jobs-later-turn scenarios read this: which of their texts each request already holds
   // (a text reaches a parent once, so a count above 1 is a text delivered twice).
   const held = msgs.filter((m) => m.role !== 'assistant' && m.role !== 'tool').map(text).join('\n');
@@ -153,7 +152,7 @@ function chat(body, res, log, window) {
     has_summary_marker: everything.includes('WITNESS_SUMMARY_MARKER'), marks,
     sub_parent: msgs.some((m) => m.role === 'user' && /WITNESS_SUBREPORT_PARENT/.test(text(m))), jobs_parent: msgs.some((m) => m.role === 'user' && /WITNESS_JOBSLATE_PARENT/.test(text(m))), carried_brief: carried < 0 ? '' : everything.slice(carried, carried + 700),
     has_handoff_marker: everything.includes('WITNESS_HANDOFF_MARKER'), has_compact_prompt: everything.includes('witness compact WITNESS_COMPACT'), keyframe: [...text(lastUser).matchAll(/\[hs [^\]]*\]/g)].pop()?.[0] || '',
-    has_zip_marker: zipAt >= 0, zip_names: zipNames, zip_marker_excerpt: zipAt < 0 ? '' : searchable.slice(Math.max(0, zipAt - 120), zipAt + 160),
+    has_zip_marker: zipAt >= 0, zip_names: zipNames, zip_binary: zipBinary, zip_marker_excerpt: zipAt < 0 ? '' : searchable.slice(Math.max(0, zipAt - 120), zipAt + 160),
     has_image: msgs.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' || p.type === 'image')),
     image_after_tool: msgs.some((m, i) => imageAfterTool(i)),
     // role:content part types of every message since the latest prompt (string content reads 'string')

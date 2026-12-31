@@ -8,13 +8,12 @@ const built = await build({ configFile: false, logLevel: 'silent', build: { writ
 const chunk = (Array.isArray(built) ? built : [built]).flatMap((output) => output.output).find((item) => item.type === 'chunk' && item.isEntry);
 const { clipboardFiles } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'));
 
-// A pasted file's identity is its name, type, size and lastModified; nothing here needs real bytes.
 function file(name, type, size, lastModified = 1700000000000) { return { name, type, size, lastModified }; }
 
 // Chromium reports one paste in both clipboardData.items and clipboardData.files, and item.getAsFile() hands
-// back a fresh File object each call, so this fake copies too: only identity can tell the two lists apart.
+// back a fresh File object each call, so this fake copies too.
 function clipboard({ items = [], files = [] }) {
-  return { items: items.map((entry) => ({ kind: 'file', type: entry.type,
+  return { items: items.map((entry) => ({ kind: 'file', type: entry?.type,
     getAsFile: () => (entry === null ? null : { ...entry }) })),
     files: files.map((entry) => ({ ...entry })) };
 }
@@ -28,7 +27,7 @@ test('a mixed paste of every file type arrives once per file, in clipboard order
 });
 
 test('an empty MIME type is an ordinary file, not a reason to drop it', () => {
-  assert.deepEqual(clipboardFiles(clipboard({ items: [file('notes', '', 7)], files: [] })).map((item) => item.name), ['notes']);
+  assert.deepEqual(clipboardFiles(clipboard({ items: [null, file('notes', '', 7)], files: [] })).map((item) => item.name), ['notes']);
 });
 
 test('a text-only clipboard yields no files, so the field pastes its text', () => {
@@ -37,11 +36,11 @@ test('a text-only clipboard yields no files, so the field pastes its text', () =
   assert.deepEqual(clipboardFiles(data), []);
 });
 
-test('a file only the items list still carries is kept once', () => {
+test('files remain available when an item returns null', () => {
   const png = file('image.png', 'image/png', 2048);
   const extra = file('report.pdf', 'application/pdf', 400);
   assert.deepEqual(clipboardFiles(clipboard({ items: [png], files: [png, extra] })).map((item) => item.name), ['image.png', 'report.pdf']);
-  assert.deepEqual(clipboardFiles(clipboard({ items: [{ ...png, getAsFile: () => null }], files: [png] })).map((item) => item.name), ['image.png']);
+  assert.deepEqual(clipboardFiles(clipboard({ items: [null], files: [png] })).map((item) => item.name), ['image.png']);
 });
 
 test('two different files that share a name are both attached', () => {
