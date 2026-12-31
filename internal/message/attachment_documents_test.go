@@ -159,11 +159,12 @@ type attachDocsSet struct {
 func attachDocsFixtures(t *testing.T, marker string) attachDocsSet {
 	t.Helper()
 	store := objects.Store{Root: t.TempDir()}
+	prefix := strings.Repeat("a", 80) // Only the suffix distinguishes these files beyond the log abbreviation.
 	return attachDocsSet{store: store, marker: marker,
-		zip:    attachDocsPut(t, store, "bundle.zip", attachDocsZipMediaType, attachDocsZip(t, marker)),
+		zip:    attachDocsPut(t, store, prefix+"-site.zip", attachDocsZipMediaType, attachDocsZip(t, marker)),
 		sheet:  attachDocsPut(t, store, "plan.xlsx", attachDocsSpreadsheetMediaType, []byte("\x50\x4b\x03\x04plan\x00\xff\x01")),
 		binary: attachDocsPut(t, store, "payload.bin", attachDocsBinaryMediaType, attachDocsBinary(64)),
-		text:   attachDocsPut(t, store, "notes.md", attachDocsTextMediaType, []byte("# Notes\nPLAIN-TEXT-MARKER-819\n")),
+		text:   attachDocsPut(t, store, prefix+"-notes.md", attachDocsTextMediaType, []byte("# Notes\nPLAIN-TEXT-MARKER-819\n")),
 		pdf:    attachDocsPut(t, store, "brief.pdf", attachDocsPDFMediaType, []byte("%PDF-1.7\nTRAILER 819\n"))}
 }
 
@@ -196,7 +197,7 @@ func (s attachDocsSet) requireNote(t *testing.T, block seam.ContentBlock, file a
 	if !strings.Contains(text, path) && !strings.Contains(text, filepath.ToSlash(path)) {
 		t.Fatalf("%s: local note missing object path %q: %s", file.name, path, text)
 	}
-	wants = append(wants, "attachment:"+file.ref.Digest, strconv.FormatInt(file.ref.Size, 10))
+	wants = append(wants, file.name, "attachment:"+file.ref.Digest, strconv.FormatInt(file.ref.Size, 10))
 	for _, want := range wants {
 		if !strings.Contains(text, want) {
 			t.Fatalf("%s: local note is missing %q:\n%s", file.name, want, text)

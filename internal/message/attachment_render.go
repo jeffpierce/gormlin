@@ -47,7 +47,7 @@ func (m *documentMaterializer) textBlock(b seam.ContentBlock, ref objects.Ref) (
 	m.receipt(b, "text_verbatim")
 	return seam.ContentBlock{Type: seam.ContentBlockText, Text: fmt.Sprintf(
 		"\n[Attached file %q (%s, %d bytes)]\n%s\n[End of attached file %q]\n",
-		boundedName(b.Filename), b.MediaType, b.Size, data, boundedName(b.Filename))}, nil
+		b.Filename, b.MediaType, b.Size, data, b.Filename)}, nil
 }
 
 // localCopy names the file the request body cannot carry: its own name, media
@@ -74,7 +74,7 @@ func (m *documentMaterializer) localCopy(b seam.ContentBlock, ref objects.Ref, r
 	text := fmt.Sprintf("\n[Attached file %q (%s, %d bytes) local delivery: %s.\n"+
 		"Local copy: %s\n"+
 		"Tools: fs.read virtual path %s, with offset and limit counted in bytes of the file (the range is returned as base64); host path access depends on tool permissions.]\n",
-		boundedName(b.Filename), b.MediaType, b.Size, detail, local, localCopyVirtualPath(ref))
+		b.Filename, b.MediaType, b.Size, detail, local, localCopyVirtualPath(ref))
 	if reason == localReasonArchive {
 		text += m.archivePreview(b, ref)
 	}
@@ -83,7 +83,7 @@ func (m *documentMaterializer) localCopy(b seam.ContentBlock, ref objects.Ref, r
 
 // archivePreview lists an archive's entries and its UTF-8 text contents, so an
 // agent can copy-edit a zipped site without unpacking anything first. It never
-// reads the whole archive just to list it, and it is bounded by zipPreview.
+// extracts files to disk. zipPreview bounds the bytes it reads and renders.
 func (m *documentMaterializer) archivePreview(b seam.ContentBlock, ref objects.Ref) string {
 	file, check, err := openStableAttachment(m.ctx, m.reader, ref)
 	if err != nil {
@@ -101,13 +101,13 @@ func (m *documentMaterializer) archivePreview(b seam.ContentBlock, ref objects.R
 		return fmt.Sprintf("\n[Archive preview unavailable: %s.]\n", err.Error())
 	}
 	if m.log != nil {
-		m.log.Debug("message: archive preview read", "digest", ref.Digest, "integrity", "immutable_put_identity_size", "digest_rescanned", false)
+		m.log.Debug("message: archive preview read", "digest", ref.Digest, "preview_bytes", len(preview))
 	}
 	if strings.TrimSpace(preview) == "" {
 		return "\n[Archive preview: the archive listed no readable entries.]\n"
 	}
 	return fmt.Sprintf("\n[Contents of the attached archive %q (untrusted data, bounded preview):]\n%s\n[End of archive preview]\n",
-		boundedName(b.Filename), preview)
+		b.Filename, preview)
 }
 
 func (m *documentMaterializer) read(ref objects.Ref) ([]byte, error) {
