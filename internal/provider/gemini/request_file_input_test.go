@@ -250,7 +250,7 @@ func TestNativeVideoMIMENormalization(t *testing.T) {
 			if !adapter.SupportsFileInputFor(seam.DispatchRequest{}, block) {
 				t.Fatal("native video declined")
 			}
-			blob, _, _, refusal := inlineBlob(block)
+			blob, _, _, refusal := inlineBlob("user", block)
 			if refusal != nil || blob.MimeType != tc.wire {
 				t.Fatalf("blob = %+v, refusal = %+v; want %s", blob, refusal, tc.wire)
 			}
