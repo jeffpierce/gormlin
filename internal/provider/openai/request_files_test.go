@@ -135,10 +135,20 @@ func TestChatCompletionsKeepsAttachmentOrderInAMixedTurn(t *testing.T) {
 }
 
 func TestChatCompletionsCarriesAudioAsInputAudio(t *testing.T) {
-	for _, tc := range []struct{ mediaType, format string }{{"audio/wav", "wav"}, {"audio/mpeg", "mp3"}} {
-		req := attachmentRequest(RouteType, "gpt-4o-audio-preview",
-			hydratedDocument(t, "clip", tc.mediaType, "RIFF"+tc.format))
-		req.RouteModel = &seam.RouteModelCoordinate{Capabilities: &seam.ModelCapabilities{InputModalities: []string{"text", "audio"}}}
+	models := discoveredAudioInventory(t)
+	for _, tc := range []struct{ id, mediaType, format string }{
+		{"gpt-audio", "audio/wav", "wav"},
+		{"gpt-4o-audio-preview-2024-12-17", "audio/mpeg", "mp3"},
+	} {
+		model, ok := models[tc.id]
+		if !ok || model.UnavailableReason != "" {
+			t.Fatalf("%s not selectable: %+v", tc.id, model)
+		}
+		req := attachmentRequest(RouteType, model.ID, hydratedDocument(t, "clip", tc.mediaType, "RIFF"+tc.format))
+		req.RouteModel = &seam.RouteModelCoordinate{Capabilities: model.Capabilities}
+		if !(&Adapter{}).SupportsFileInputFor(req, req.Command.Input.Blocks[0]) {
+			t.Fatalf("%s would deliver %s locally", model.ID, tc.mediaType)
+		}
 		body, _, err := encodeRequest(req, nil)
 		if err != nil {
 			t.Fatal(err)
