@@ -233,6 +233,17 @@ func supportedImageMediaType(mediaType string) bool {
 
 const objectURIPrefix = "gormlin-objects://sha256/"
 
+// objectSizeLimit is the largest object one content block may name: an
+// operator attachment document may be up to objects.MaxAttachmentSize (the
+// composer's 128 MiB file bound), while every other block, images above all,
+// keeps the global objects.MaxSize bound the store enforces.
+func objectSizeLimit(b seam.ContentBlock) int64 {
+	if b.Type == seam.ContentBlockDocument {
+		return objects.MaxAttachmentSize
+	}
+	return objects.MaxSize
+}
+
 func contentObjectRef(b seam.ContentBlock) (objects.Ref, error) {
 	if !strings.HasPrefix(b.URI, objectURIPrefix) {
 		return objects.Ref{}, errors.New("image is not an immutable object reference")
@@ -241,7 +252,7 @@ func contentObjectRef(b seam.ContentBlock) (objects.Ref, error) {
 	if len(parts) != 3 || len(parts[2]) != 64 || parts[0] != parts[2][:2] || parts[1] != parts[2][2:4] {
 		return objects.Ref{}, errors.New("malformed image object reference")
 	}
-	if b.Size <= 0 || b.Size > objects.MaxSize {
+	if b.Size <= 0 || b.Size > objectSizeLimit(b) {
 		return objects.Ref{}, errors.New("invalid image object size")
 	}
 	if b.MediaType == "" || strings.ContainsAny(b.MediaType, "\r\n\x00") {

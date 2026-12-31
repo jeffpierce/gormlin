@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/seam"
 	_ "golang.org/x/image/webp"
 )
 
@@ -53,6 +54,13 @@ func (s *Service) process(ss *session) {
 		s.fail(ss, "object_store", "image object store is unavailable")
 		return
 	}
+	// A document attachment may be up to MaxFileBytes, which the global 32 MiB
+	// object bound would refuse; a scoped store copy carries it. scope names
+	// the bound that published this upload, in the receipt and on a refusal.
+	store, scope := s.store, "global"
+	if info.kind == seam.ContentBlockDocument {
+		store, scope = documentStore(s.store), "document"
+	}
 	if p := info.prepared; p != nil {
 		if p.Converted {
 			s.log.Info("attachment image converted", "module", "imageimport", "upload_id", ss.id, "filename", logName(ss.filename),
@@ -62,12 +70,15 @@ func (s *Service) process(ss *session) {
 		}
 		data = p.Data
 	}
-	ref, err := s.store.Put(ss.ctx, data, info.mediaType)
+	ref, err := store.Put(ss.ctx, data, info.mediaType)
 	if err != nil {
 		ss.mu.Lock()
 		aborted = ss.state == stateAborted
 		ss.mu.Unlock()
 		if !aborted {
+			s.log.Warn("attachment publication failed", "module", "imageimport", "upload_id", ss.id,
+				"filename", logName(ss.filename), "kind", string(info.kind), "media_type", info.mediaType,
+				"bytes", len(data), "store_scope", scope, "cause", err)
 			s.fail(ss, "object_store", "image object publication failed")
 		}
 		return
@@ -80,7 +91,7 @@ func (s *Service) process(ss *session) {
 	}
 	ss.state = stateReady
 	ss.data = nil
-	ss.kind, ss.objectURI, ss.objectMedia, ss.objectSize = info.kind, s.store.URI(ref), ref.MediaType, ref.Size
+	ss.kind, ss.objectURI, ss.objectMedia, ss.objectSize = info.kind, store.URI(ref), ref.MediaType, ref.Size
 	ss.width, ss.height = info.width, info.height
 	ss.terminalAt, ss.expiresAt = time.Now(), time.Now().Add(sessionTTL)
 	ss.cancel()
@@ -90,7 +101,7 @@ func (s *Service) process(ss *session) {
 	s.finished(ss.id)
 	s.log.Info("attachment import", "module", "imageimport", "outcome", "ready", "upload_id", ss.id,
 		"filename", logName(ss.filename), "kind", string(info.kind), "media_type", info.mediaType,
-		"bytes", ref.Size, "digest", ref.Digest, "width", info.width, "height", info.height)
+		"bytes", ref.Size, "digest", ref.Digest, "store_scope", scope, "width", info.width, "height", info.height)
 }
 
 func (s *Service) fail(ss *session, code, message string) {

@@ -13,6 +13,12 @@ import (
 
 const MaxSize int64 = 32 << 20
 
+// MaxAttachmentSize is the largest operator attachment file the composer
+// accepts (128 MiB). It is the per-store Limit of the scoped copy a document
+// attachment is published to and read through, so a file that large survives
+// the store; the bound for every other object stays MaxSize.
+const MaxAttachmentSize int64 = 128 << 20
+
 const (
 	CodeMissing   = "missing"
 	CodeCorrupt   = "corrupt"
@@ -32,7 +38,8 @@ type Ref struct {
 type Store struct {
 	Root string
 	// Limit is an optional per-store override. Ordinary object callers retain
-	// the global 32 MiB bound; artifact storage opts into its own 128 MiB cap.
+	// the global 32 MiB bound; artifact storage opts into its own 128 MiB cap
+	// and a document attachment store copy uses MaxAttachmentSize.
 	Limit int64
 }
 
