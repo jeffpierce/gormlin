@@ -36,6 +36,9 @@ func encodeResponsesRequestWith(chatRaw []byte, hosted []map[string]any) ([]byte
 	}
 	input := make([]any, 0, len(chat.Messages))
 	for _, message := range chat.Messages {
+		if hasAudioPart(message.Parts) {
+			return nil, refuseDetail("file_type_unsupported", "audio_needs_chat_completions")
+		}
 		if len(message.ResponsesItems) > 0 {
 			for _, item := range message.ResponsesItems {
 				normalized, err := normalizeResponsesInputItem(item)
@@ -48,7 +51,9 @@ func encodeResponsesRequestWith(chatRaw []byte, hosted []map[string]any) ([]byte
 		}
 		switch message.Role {
 		case "system", "user", "assistant":
-			if hasImagePart(message.Parts) {
+			// An attached file rides as an ordered content part, so a message
+			// carrying only a file is kept, not dropped as empty text.
+			if hasAttachmentPart(message.Parts) {
 				input = append(input, map[string]any{"role": message.Role, "content": responsesContent(message.Parts)})
 			} else if message.Content != "" {
 				input = append(input, map[string]any{"role": message.Role, "content": message.Content})
