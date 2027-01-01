@@ -154,10 +154,6 @@ func (s *Store) recordDelivery(ctx context.Context, snapshot seam.JobResultOutbo
 	}
 	// A pre-queue enrollment still needs to remember the inbox item once.
 	imported := current.State == seam.JobResultEnrolled && current.InboxItemID == "" && snapshot.InboxItemID != "" && delivery.State == seam.JobResultEnrolled
-	if imported && (current.Publication.Wake.WorkOriginID != snapshot.InboxItemID ||
-		delivery.Publication.Wake.WorkOriginID != snapshot.InboxItemID || current.Publication.ReceiptID != delivery.Publication.ReceiptID) {
-		return seam.JobResultOutboxRecord{}, jobErr(seam.CodeJobConflict, "the inbox item does not match the saved job wake")
-	}
 	if deliverySettled(&current) && !imported {
 		// A late publisher gets the saved outcome and retires its stale row.
 		s.dropQueuedResultLocked(resultID, snapshot.Result.Source)
@@ -190,8 +186,7 @@ func (s *Store) recordDelivery(ctx context.Context, snapshot seam.JobResultOutbo
 		}
 		s.afterMutation(func() {
 			s.log.Info("job result delivery recorded", "result_id", resultID, "job_id", jobID,
-				"state", delivery.State, "reason", delivery.ReasonCode, "legacy_import", imported,
-				"archived", b.archivedHome, "item_id", next.InboxItemID)
+				"state", delivery.State, "reason", delivery.ReasonCode)
 		})
 	}
 	if delivery.State == seam.JobResultHeld || delivery.State == seam.JobResultEnrolled {

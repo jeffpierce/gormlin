@@ -46,7 +46,6 @@ func buildBoundedContextInputs(ctx context.Context, req seam.DispatchRequest,
 	}
 	report.HistoryEntriesSent, report.HistoryImageNotes, report.HistoryPartsOmitted = seed.entries, seed.imageNotes, seed.partsOmitted
 	report.HistoryGoalBlocksOmitted = seed.goalBlocksOmitted
-	report.HistoryDocumentHandles = seed.documentHandles
 	currentReq := req
 	if seed.carries() {
 		currentReq.ContextSummary = "" // the summary goes ahead of the conversation, not inside the current input
@@ -81,7 +80,7 @@ func buildBoundedContextInputs(ctx context.Context, req seam.DispatchRequest,
 }
 
 func buildContextPacket(history seam.Transcript, current seam.Content, seed threadSeed) (*contextPacket, string, error) {
-	current = projectUnsupportedContextBlocks(current, nil, nil)
+	current = projectUnsupportedContextBlocks(current, nil)
 	if err := validateContextContent(current, "current_user_input"); err != nil {
 		return nil, "", err
 	}
@@ -106,7 +105,7 @@ func buildContextPacket(history seam.Transcript, current seam.Content, seed thre
 // resource blocks. Reuse the provider's explicit attachment-reference text
 // fallback in the disposable context projection; the canonical transcript is
 // never rewritten and the model is never told it received unsupported media.
-func projectUnsupportedContextBlocks(content seam.Content, original *seam.ToolResultArtifactRef, userSeed *threadSeed) seam.Content {
+func projectUnsupportedContextBlocks(content seam.Content, original *seam.ToolResultArtifactRef) seam.Content {
 	content = cloneContextContent(content)
 	for i := range content.Blocks {
 		block := &content.Blocks[i]
@@ -116,7 +115,7 @@ func projectUnsupportedContextBlocks(content seam.Content, original *seam.ToolRe
 				// This packet is serialized directly. Don't replay the operator
 				// metadata (including each block's copy of the artifact).
 				result.Metadata, result.StructuredContent, result.OriginalResult = nil, nil, nil
-				result.Content = projectUnsupportedContextBlocks(result.Content, nil, nil)
+				result.Content = projectUnsupportedContextBlocks(result.Content, nil)
 				for j := range result.Content.Blocks {
 					if result.Content.Blocks[j].Type == seam.ContentBlockText {
 						result.Content.Blocks[j].Data = nil
@@ -126,17 +125,10 @@ func projectUnsupportedContextBlocks(content seam.Content, original *seam.ToolRe
 					result.Content.Blocks = append(result.Content.Blocks, seam.ContentBlock{Type: seam.ContentBlockText, Text: supplement})
 				}
 			} else {
-				result.Content = projectUnsupportedContextBlocks(result.Content, result.OriginalResult, nil)
+				result.Content = projectUnsupportedContextBlocks(result.Content, result.OriginalResult)
 			}
 			block.ToolResult = &result
 			continue
-		}
-		if userSeed != nil && block.Type == seam.ContentBlockDocument {
-			if note := earlierDocumentNote(*block); note != "" {
-				userSeed.documentHandles++
-				*block = seam.ContentBlock{Type: seam.ContentBlockText, Text: note}
-				continue
-			}
 		}
 		switch block.Type {
 		case seam.ContentBlockAudio, seam.ContentBlockDocument, seam.ContentBlockResource,

@@ -20,11 +20,7 @@ func (s *Store) ListArchived(kind string) ([]Job, error) {
 		if kind == "" && k == DAGReplayKind {
 			continue
 		}
-		homes, err := s.listedArchiveHomes(k)
-		if err != nil {
-			return nil, err
-		}
-		folders = append(folders, homes...)
+		folders = append(folders, s.archiveHomes(k)...)
 	}
 	var jobs []Job
 	var failures []jobReadFailure

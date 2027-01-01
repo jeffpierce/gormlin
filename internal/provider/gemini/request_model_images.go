@@ -56,7 +56,7 @@ func (a *Adapter) DeliversAssistantImage(req seam.DispatchRequest, block seam.Co
 // unsigned.
 func (b *requestBuilder) modelImage(block seam.ContentBlock, signature string) []wirePart {
 	if signature != "" && ownSignedImage(b.binding, block) && hydrated(block.Data) {
-		blob, size, _, refusal := inlineBlob("model", block)
+		blob, size, _, refusal := inlineBlob(block)
 		if refusal == nil {
 			b.plan.projection.ownImages++
 			b.plan.media.bytes += int64(size)
@@ -89,7 +89,7 @@ func (b *requestBuilder) userSideImage(block seam.ContentBlock) bool {
 			sent := block
 			sent.MediaType, sent.Size = mediaType, 0
 			sent.Data, _ = json.Marshal(map[string]string{"encoding": "base64", "data": data})
-			blob, size, _, refusal := inlineBlob("model", sent) // GIF becomes its first frame in PNG
+			blob, size, _, refusal := inlineBlob(sent) // GIF becomes its first frame in PNG
 			if refusal == nil {
 				note := provider.GeneratedImageAttachedNote(block, sizeReason == provider.ReplayTooLargeDownscaled)
 				b.pending = append(b.pending, wirePart{Text: note, textPresent: true}, wirePart{InlineData: mustRaw(blob)})

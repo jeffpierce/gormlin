@@ -120,11 +120,11 @@ export function imageInputNotes(input: ComposerImageInput | undefined): { attach
 export const DEFAULT_PLACEHOLDER = 'Message…';
 export const MAX_TEXTAREA_HEIGHT_PX = 200;
 
-/** The two lists describe the same paste. Prefer the files; some clipboards expose only items. */
-export function clipboardFiles(data: DataTransfer): File[] {
-  if (data.files.length) return Array.from(data.files);
+export function clipboardImages(data: DataTransfer): File[] {
+  const files = Array.from(data.files).filter((file) => file.type.startsWith('image/'));
+  if (files.length > 0) return files;
   return Array.from(data.items)
-    .filter((item) => item.kind === 'file')
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
     .map((item) => item.getAsFile())
     .filter((file): file is File => file !== null);
 }

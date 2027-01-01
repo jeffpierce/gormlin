@@ -98,7 +98,7 @@ func (s Store) PutChecked(ctx context.Context, data []byte, mediaType string, ch
 			}
 		}
 	}()
-	if err = writePrepared(ctx, temp, data, ref, s.maxSize()); err != nil {
+	if err = writePrepared(ctx, temp, data, ref); err != nil {
 		return Ref{}, created, err
 	}
 	if after != nil {
@@ -248,7 +248,7 @@ func (s Store) PutReader(ctx context.Context, input io.Reader, mediaType string)
 	return ref, nil
 }
 
-func writePrepared(ctx context.Context, file *os.File, data []byte, ref Ref, maxSize int64) error {
+func writePrepared(ctx context.Context, file *os.File, data []byte, ref Ref) error {
 	for len(data) > 0 {
 		if err := checkContext(ctx, "put"); err != nil {
 			return err
@@ -269,10 +269,6 @@ func writePrepared(ctx context.Context, file *os.File, data []byte, ref Ref, max
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return failure("verify", CodeIO, err)
 	}
-	// The verification reads the bytes just written back through the same bound
-	// the caller published under: a scoped store (an attachment document copy)
-	// may allow more than the global MaxSize, and a hardcoded bound here refused
-	// a document the write itself had accepted.
-	_, err := readVerified(ctx, file, ref, false, maxSize)
+	_, err := readVerified(ctx, file, ref, false, MaxSize)
 	return err
 }

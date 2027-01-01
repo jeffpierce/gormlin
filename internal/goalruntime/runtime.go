@@ -41,7 +41,6 @@ type Runtime struct {
 	kickoff                  func(context.Context, seam.GoalReceipt, seam.GoalCommandContext) error
 	runs                     seam.GoalRunLister
 	tag                      jobTagDeps
-	retryChildJobs           func()
 	counterFaults            sync.Map // request ids whose cache-read count fault was reported
 	nonGoalDAGChildren       sync.Map // exact worker admissions whose run had no submission goal
 }
@@ -126,26 +125,23 @@ func (r *Runtime) SetCommandKickoff(kickoff func(context.Context, seam.GoalRecei
 }
 
 func (r *Runtime) ReadGoal(ctx context.Context, q seam.GoalReadQuery) (seam.GoalReadReply, error) {
-	page, err := r.ReadBoundaryGoal(ctx, q)
+	if r == nil || r.store == nil {
+		return seam.GoalReadReply{}, fmt.Errorf("goal runtime is unavailable")
+	}
+	page, err := r.store.ReadGoal(ctx, q)
 	if err != nil {
 		return seam.GoalReadReply{}, err
 	}
-	if exactOpen(q, page) && r.reconcileOpenedGoal(ctx, q) {
-		page, err = r.ReadBoundaryGoal(ctx, q)
-		if err != nil {
-			return seam.GoalReadReply{}, err
-		}
-	}
 	r.attachRuns(ctx, &page)
-	if page.Projection != seam.GoalReadDetail || page.History != nil {
+	for _, goal := range page.Goals {
+		r.noteGoalState(goal.GoalID, goal.State, "goal_read")
+	}
+	if page.Projection == seam.GoalReadCurrent || page.History != nil {
 		return page, nil
 	}
 	for i := range page.Goals {
 		at := time.Now().UTC()
 		if page.Goals[i].State == seam.GoalCompleted {
-			if page.Goals[i].Accounting != nil {
-				continue
-			}
 			for j := len(page.Goals[i].Receipts) - 1; j >= 0; j-- {
 				receipt := page.Goals[i].Receipts[j]
 				if receipt.Action == seam.GoalComplete {
@@ -181,9 +177,6 @@ func (r *Runtime) applyGoal(ctx context.Context, command seam.GoalCommand, calle
 		return receipt, kickoffEffect{}, err
 	}
 	r.noteGoalState(receipt.GoalID, receipt.State, "goal_command_"+string(receipt.Action))
-	if command.Action == seam.GoalResume && r.retryChildJobs != nil {
-		defer r.retryChildJobs()
-	}
 	if command.Action == seam.GoalComplete {
 		_, snapshotErr := r.RecordCompletionAccounting(ctx, caller.PrincipalID, receipt.GoalID, receipt.ReceiptID, false)
 		err = errors.Join(err, snapshotErr)

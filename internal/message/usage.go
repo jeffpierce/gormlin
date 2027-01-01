@@ -78,9 +78,6 @@ func (a *Authority) dispatchUsageAttempt(ctx context.Context, job *dispatchJob, 
 	a.mu.Unlock()
 	canonicalWorking := req.WorkingTurns
 	canonicalRequest := req
-	if !preparingContext && job.attachmentAccessSet != nil {
-		job.attachmentAccessSet.refresh(canonicalRequest)
-	}
 	if !preparingContext {
 		outer := req
 		job.policyOuterRequest = &outer

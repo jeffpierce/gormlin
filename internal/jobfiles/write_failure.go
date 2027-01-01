@@ -43,7 +43,6 @@ func (s *Store) failEnvelopeWriteLocked(entry *envelopeWrite, cause error) {
 		return // already settled
 	}
 	s.completeEnvelopeWriteLocked(id)
-	s.uncertainRecoveryLocked(id)
 	f := writeFailure{id: id, kind: entry.job.Kind, home: entry.home, stage: entry.stage, cause: cause}
 	if f.stage == "" {
 		f.stage = stageReplace
@@ -106,7 +105,7 @@ func (s *Store) settleWriteFailure(f writeFailure) {
 			s.indexRemoveLocked(f.id, f.kind)
 		default:
 			// The set may now be behind the file: stop trusting it (the index itself stays).
-			s.uncertainRecoveryLocked(f.id)
+			s.asetDropLocked("job file could not be re-read after a failed write: " + readErr.Error())
 		}
 	}
 	s.mu.Unlock()

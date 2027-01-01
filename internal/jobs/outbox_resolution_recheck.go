@@ -7,55 +7,33 @@ import (
 )
 
 // PendingHeldJobResultParentChecks counts final holds whose parent has not yet
-// been proven ended or gone. It never puts them back in the delivery outbox.
+// been proven ended or gone. Recovery uses it to recheck lifecycle evidence;
+// it never puts these rows back in the delivery outbox.
 func (s *Store) PendingHeldJobResultParentChecks(ctx context.Context) (int, error) {
-	pending, _, err := s.checkHeldParents(ctx, false)
-	return pending, err
-}
-
-func (s *Store) SettleEndedHeldJobResults(ctx context.Context) (int, error) {
-	_, settled, err := s.checkHeldParents(ctx, true)
-	return settled, err
-}
-
-// Parent checks must reach final holds even beyond the delivery queue cap.
-// A retryable hold is still owed a delivery attempt (held_review B2).
-func (s *Store) checkHeldParents(ctx context.Context, settle bool) (pending, settled int, err error) {
-	ids, err := s.resultRecoveryIDs()
+	rows, err := s.jobs.ListRetainedStrict(Kind)
 	if err != nil {
-		return 0, 0, err
+		return 0, storeErr("list retained command jobs", err)
 	}
-	for _, id := range ids {
+	pending := 0
+	for _, file := range rows {
 		if err := ctx.Err(); err != nil {
-			return pending, settled, err
+			return pending, err
 		}
-		row, err := s.readRecoveryResult(id)
-		if err != nil {
-			return pending, settled, err
-		}
-		if !finalResultHold(row.Delivery) {
+		if file.Kind != Kind {
 			continue
 		}
-		ended, _, err := s.checkHeldParent(ctx, row, settle, nil)
+		row, err := decodeBody(file, seam.JobTarget{})
 		if err != nil {
-			return pending, settled, err
+			return pending, err
 		}
-		if !ended {
+		if row.Delivery == nil || row.Delivery.State != seam.JobResultHeld ||
+			!JobResultHoldIsFinal(row.Delivery.ReasonCode) {
+			continue
+		}
+		status := s.parentStatusFor(ctx, row.Delivery.Result.Parent)
+		if status.State == seam.JobResultParentActive || status.State == seam.JobResultParentUnreadable {
 			pending++
-		} else if settle {
-			settled++
 		}
 	}
-	return pending, settled, nil
-}
-
-// Only a failed read should arm a retry. A parent known to be active, or one
-// with no lifecycle evidence, waits for a change or an operator decision.
-func (s *Store) checkHeldParent(ctx context.Context, row body, settle bool, notices *[]func()) (ended, retry bool, err error) {
-	status, retry := s.readParentStatus(ctx, row.Delivery.Result.Parent)
-	ended = status.State == seam.JobResultParentEnded || status.State == seam.JobResultParentConversationGone
-	if settle && ended {
-		err = s.settleParentEnded(ctx, row, status, notices)
-	}
-	return ended, retry, err
+	return pending, nil
 }

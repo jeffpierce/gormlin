@@ -1,56 +1,30 @@
 package message
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 
+	"github.com/jeffpierce/gormlin/internal/objects"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// Operator file attachments are top-level document blocks in a user turn that
-// name an immutable object. They are prepared for every provider attempt on a
-// detached copy; canonical content keeps the object reference.
-//
-// One file reaches the selected route in one of four ways: native file input
-// where the adapter declares SupportsFileInputFor for this exact block (the
-// block stays a document whose Data is the base64 envelope adapters read);
-// verbatim UTF-8 text for text and code; a bounded contents preview plus the
-// local copy for an archive; or a local-copy note naming the store path and
-// the fs.read virtual path when no provider field can carry the file. Bytes
-// become chat text only when they really are UTF-8 text. When the inline
-// budget cannot hold every attachment, fitting newer ones keep their place and other
-// ones go by local copy: nothing is dropped.
+// Operator file attachments (text files and PDFs) are top-level document
+// blocks in a user turn that name an immutable object. They are prepared for
+// every provider attempt on a detached copy: a text file becomes a text block
+// that names the file (so every provider and every model sees it), and a PDF
+// becomes a hydrated document block only where the adapter declares native
+// PDF input. Canonical content keeps the object reference.
+
 const (
 	reasonAttachmentUnreadable = "attachment_object_unavailable"
 	reasonAttachmentInvalid    = "attachment_reference_invalid"
-	// reasonPDFNotAccepted stays in the refusal vocabulary (image_refusal.go
-	// words it): a PDF no route can take is now delivered by its local copy
-	// instead of refused, so nothing raises it.
-	reasonPDFNotAccepted = "pdf_input_not_accepted"
-	// attachmentInlineBudget bounds the attached-file bytes one request body
-	// carries: native file input and verbatim text together. A larger upload is
-	// not refused; its local copy is delivered instead.
-	attachmentInlineBudget = 20_000_000
-)
-
-// Local-delivery reasons: why a file's bytes are not in the request body. They
-// ride the receipt and the note, so the person and the agent both see why.
-const (
-	localReasonBudget  = "request_inline_budget"
-	localReasonRoute   = "route_has_no_file_input"
-	localReasonUnknown = "unknown_binary_type"
-	localReasonArchive = "archive_bytes_never_sent"
-	localReasonBinary  = "bytes_are_not_utf8_text"
-)
-
-// attachmentForm names how one attached file reaches the selected route.
-type attachmentForm int
-
-const (
-	formText    attachmentForm = iota // UTF-8 text or code, verbatim in the message
-	formNative                        // native file input: base64 in a document block
-	formLocal                         // no bytes in the request: name the local copy
-	formArchive                       // local copy plus a bounded contents preview
+	reasonPDFNotAccepted       = "pdf_input_not_accepted"
+	maxAttachmentBytes         = 8 << 20
+	maxAttachmentMessageBytes  = 20 << 20
 )
 
 // adapterSupportsPDFInput reports an adapter's verified native PDF path.
@@ -59,55 +33,18 @@ func adapterSupportsPDFInput(adapter seam.ProviderAdapter) bool {
 	return ok && capability.SupportsPDFInput()
 }
 
-// adapterSupportsFileInput asks the adapter whether it sends this exact block
-// as native file input. Metadata only: no bytes are read to ask, and the
-// original dispatch request is passed even while replaying history, so one
-// route's binding decides every block of the attempt.
-func adapterSupportsFileInput(adapter seam.ProviderAdapter, req seam.DispatchRequest, b seam.ContentBlock) bool {
-	capability, ok := adapter.(interface {
-		SupportsFileInputFor(seam.DispatchRequest, seam.ContentBlock) bool
-	})
-	return ok && capability.SupportsFileInputFor(req, b)
-}
-
 func isAttachmentDocument(b seam.ContentBlock) bool {
 	return b.Type == seam.ContentBlockDocument && strings.HasPrefix(b.URI, objectURIPrefix)
 }
 
 func isPDF(b seam.ContentBlock) bool { return b.MediaType == "application/pdf" }
 
-func isZIP(b seam.ContentBlock) bool {
-	return b.MediaType == "application/zip" || b.MediaType == "application/x-zip-compressed"
-}
-
-// isUnknownBinary is the type Gormlin records when no extension or signature
-// named the file. No provider takes it, so it is never sent natively.
-func isUnknownBinary(b seam.ContentBlock) bool { return b.MediaType == "application/octet-stream" }
-
-// textualAttachment reports media types whose bytes may be carried verbatim as
-// chat text. Keep delimited text inline too: the Responses spreadsheet
-// reader only ingests the first 1,000 rows of a file.
-func textualAttachment(b seam.ContentBlock) bool {
-	if strings.HasPrefix(b.MediaType, "text/") {
-		return true
-	}
-	switch b.MediaType {
-	case "application/json", "application/xml", "application/yaml", "application/x-yaml",
-		"application/toml", "application/sql", "application/javascript", "application/x-javascript",
-		"application/graphql", "application/x-sh", "application/ld+json", "application/xhtml+xml":
-		return true
-	}
-	return strings.HasSuffix(b.MediaType, "+json") || strings.HasSuffix(b.MediaType, "+xml") ||
-		strings.HasSuffix(b.MediaType, "+yaml")
-}
-
 // admitAttachmentDocuments runs at send admission on the newest message: every
-// attached file must be a well-formed object reference inside the attachment
-// store's bound. Nothing is read here, and no file is refused for its type or
-// for a message total: dispatch sends it natively or names its local copy, so
-// an archive, a document, an audio file or an unknown binary is always
-// accepted and never lost. Reading happens per provider attempt.
-func admitAttachmentDocuments(content seam.Content, _ seam.ProviderAdapter) error {
+// attached file must be a well-formed object reference within the size limits,
+// and a PDF must be bound for an adapter that sends it natively. Nothing is
+// read here; reading happens per provider attempt.
+func admitAttachmentDocuments(content seam.Content, adapter seam.ProviderAdapter) error {
+	var total int64
 	for _, block := range content.Blocks {
 		if !isAttachmentDocument(block) {
 			continue
@@ -118,6 +55,15 @@ func admitAttachmentDocuments(content seam.Content, _ seam.ProviderAdapter) erro
 		if _, err := contentObjectRef(block); err != nil {
 			return &imageRefusal{reason: reasonAttachmentInvalid, err: err}
 		}
+		if block.Size > maxAttachmentBytes {
+			return &imageRefusal{reason: reasonImageAttachmentLimit, err: fmt.Errorf("attachment %q is %d bytes, over the %d byte file limit", boundedName(block.Filename), block.Size, maxAttachmentBytes)}
+		}
+		if total += block.Size; total > maxAttachmentMessageBytes {
+			return &imageRefusal{reason: reasonImageAttachmentLimit, err: fmt.Errorf("this message attaches %d bytes of files, over the %d byte message limit", total, maxAttachmentMessageBytes)}
+		}
+		if isPDF(block) && adapter != nil && !adapterSupportsPDFInput(adapter) {
+			return &imageRefusal{reason: reasonPDFNotAccepted, err: fmt.Errorf("attachment %q is a PDF and the selected provider route has no native PDF input", boundedName(block.Filename))}
+		}
 	}
 	return nil
 }
@@ -127,4 +73,170 @@ func boundedName(name string) string {
 		return string(r[:80]) + "..."
 	}
 	return name
+}
+
+// materializeAttachmentDocuments returns a detached copy of the request in
+// which each user-turn attachment document is ready for this adapter.
+//
+// Native PDFs ride the request body as base64, so a long history of them is
+// bounded: a planning walk sizes them, and the oldest are replaced by a note
+// until the rest fit one message's file budget.
+func (a *Authority) materializeAttachmentDocuments(ctx context.Context, adapter seam.ProviderAdapter, req seam.DispatchRequest) (seam.DispatchRequest, error) {
+	m := &documentMaterializer{ctx: ctx, reader: a.imageObjects, native: adapterSupportsPDFInput(adapter),
+		log: a.imageLog(req), planning: true}
+	if m.native {
+		if _, err := m.request(req); err != nil {
+			return req, err
+		}
+		var kept int64
+		for i := len(m.pdfSizes) - 1; i >= 0; i-- {
+			if kept += m.pdfSizes[i]; kept > maxAttachmentMessageBytes {
+				m.omit = i + 1
+				break
+			}
+		}
+	}
+	m.planning = false
+	return m.request(req)
+}
+
+func (m *documentMaterializer) request(req seam.DispatchRequest) (seam.DispatchRequest, error) {
+	req.History.Entries = append([]seam.TranscriptEntry(nil), req.History.Entries...)
+	for i := range req.History.Entries {
+		e := &req.History.Entries[i]
+		if e.WorkingTurns != nil {
+			turns, err := m.turns(e.WorkingTurns)
+			if err != nil {
+				return req, err
+			}
+			e.WorkingTurns = turns
+			continue
+		}
+		input, err := m.content(e.Input)
+		if err != nil {
+			return req, err
+		}
+		e.Input = input
+	}
+	if req.WorkingTurns != nil {
+		turns, err := m.turns(req.WorkingTurns)
+		if err != nil {
+			return req, err
+		}
+		req.WorkingTurns = turns
+		return req, nil
+	}
+	input, err := m.content(req.Command.Input)
+	if err != nil {
+		return req, err
+	}
+	req.Command.Input = input
+	return req, nil
+}
+
+type documentMaterializer struct {
+	ctx      context.Context
+	reader   ImageObjectReader
+	native   bool
+	log      *slog.Logger
+	planning bool    // size native PDFs only; change nothing
+	pdfSizes []int64 // planning: native PDF sizes, oldest first
+	omit     int     // the oldest this many native PDFs become notes
+	pdfSeen  int
+}
+
+func (m *documentMaterializer) turns(sequence *seam.WorkingTurnSequence) (*seam.WorkingTurnSequence, error) {
+	sequence = cloneWorkingTurns(sequence)
+	for i := range sequence.Turns {
+		if sequence.Turns[i].Role != seam.WorkingTurnUser {
+			continue
+		}
+		content, err := m.content(sequence.Turns[i].Content)
+		if err != nil {
+			return sequence, err
+		}
+		sequence.Turns[i].Content = content
+	}
+	return sequence, nil
+}
+
+func (m *documentMaterializer) content(content seam.Content) (seam.Content, error) {
+	copied := false
+	for i := range content.Blocks {
+		if !isAttachmentDocument(content.Blocks[i]) {
+			continue
+		}
+		if !copied {
+			content.Blocks = append([]seam.ContentBlock(nil), content.Blocks...)
+			copied = true
+		}
+		block, err := m.block(content.Blocks[i])
+		if err != nil {
+			return content, err
+		}
+		content.Blocks[i] = block
+	}
+	return content, nil
+}
+
+func (m *documentMaterializer) block(b seam.ContentBlock) (seam.ContentBlock, error) {
+	ref, err := contentObjectRef(b)
+	if err != nil {
+		return b, &imageRefusal{reason: reasonAttachmentInvalid, err: err}
+	}
+	if m.planning && !(isPDF(b) && m.native) {
+		return b, nil
+	}
+	if m.planning {
+		m.pdfSizes = append(m.pdfSizes, b.Size)
+		return b, nil
+	}
+	if isPDF(b) && m.native {
+		m.pdfSeen++
+		if m.pdfSeen <= m.omit {
+			m.receipt(b, "pdf_omitted_request_budget")
+			return seam.ContentBlock{Type: seam.ContentBlockText, Text: fmt.Sprintf(
+				"\n[Earlier attached PDF %q (%d bytes) was left out of this request to keep it within size limits.]\n", b.Filename, b.Size)}, nil
+		}
+	}
+	if b.Size > maxAttachmentBytes {
+		return b, &imageRefusal{reason: reasonImageAttachmentLimit, err: fmt.Errorf("attachment %q is %d bytes, over the %d byte file limit", boundedName(b.Filename), b.Size, maxAttachmentBytes)}
+	}
+	if isPDF(b) && !m.native {
+		m.receipt(b, "pdf_note")
+		return seam.ContentBlock{Type: seam.ContentBlockText, Text: fmt.Sprintf(
+			"\n[Attached PDF %q (%d bytes) was not sent: the selected provider route has no native PDF input.]\n", b.Filename, b.Size)}, nil
+	}
+	if m.reader == nil {
+		return b, &imageRefusal{reason: reasonImageStoreUnavailable, err: fmt.Errorf("content object resolver unavailable")}
+	}
+	data, err := m.reader.Read(m.ctx, objects.Ref{Digest: ref.Digest, MediaType: ref.MediaType, Size: ref.Size})
+	if err != nil {
+		return b, &imageRefusal{reason: reasonAttachmentUnreadable, err: fmt.Errorf("attachment %s: %w", ref.Digest, err)}
+	}
+	if int64(len(data)) != b.Size {
+		return b, &imageRefusal{reason: reasonAttachmentUnreadable, err: fmt.Errorf("attachment %s is %d bytes, saved size is %d", ref.Digest, len(data), b.Size)}
+	}
+	if isPDF(b) {
+		payload, err := json.Marshal(struct {
+			Encoding string `json:"encoding"`
+			Data     string `json:"data"`
+		}{"base64", base64.StdEncoding.EncodeToString(data)})
+		if err != nil {
+			return b, err
+		}
+		m.receipt(b, "native_pdf")
+		b.Data = payload
+		return b, nil
+	}
+	m.receipt(b, "text")
+	return seam.ContentBlock{Type: seam.ContentBlockText, Text: fmt.Sprintf(
+		"\n[Attached file %q (%s, %d bytes)]\n%s\n[End of attached file %q]\n", b.Filename, b.MediaType, b.Size, data, b.Filename)}, nil
+}
+
+func (m *documentMaterializer) receipt(b seam.ContentBlock, form string) {
+	if m.log == nil {
+		return
+	}
+	m.log.Info("attachment materialized", "filename", boundedName(b.Filename), "media_type", b.MediaType, "bytes", b.Size, "form", form)
 }

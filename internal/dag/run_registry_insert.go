@@ -1,6 +1,8 @@
 package dag
 
-// insert reserves a durable cursor before taking the run write lock.
+// insert adds a new run, assigning the next sequence. The registry lock is
+// held only to hand out the sequence and to publish the run; the file write
+// happens under the new run's own lock.
 func (s *Store) insert(r *runDoc) (result error) {
 	var notices []func()
 	var attemptedHere bool
@@ -16,24 +18,29 @@ func (s *Store) insert(r *runDoc) (result error) {
 		}()
 		flushRunNotices(&notices)
 	}()
-	if err := s.loadRegistry(&notices); err != nil {
+	s.mu.Lock()
+	if err := s.loadLocked(&notices); err != nil {
+		s.mu.Unlock()
 		return err
 	}
-	sequence, err := s.nextSequence()
-	if err != nil {
-		return err
+	for _, o := range s.reg.runs {
+		if o.Sequence >= r.Sequence {
+			r.Sequence = o.Sequence + 1
+		}
 	}
-	r.Sequence = sequence
-	revision := s.catalogRevision() + 1
+	if r.Sequence <= s.reg.lastSeq {
+		r.Sequence = s.reg.lastSeq + 1
+	}
+	if r.Sequence == 0 {
+		r.Sequence = 1
+	}
+	s.reg.lastSeq = r.Sequence
+	revision := s.reg.catalog + 1
+	s.mu.Unlock()
 	if r.CreateReplay != nil {
 		// The original receipt is part of this run's atomic envelope. The
 		// revision describes this insertion, not a later unrelated update.
 		r.CreateReplay.Result.Revision = revision
-	}
-	if r.Workspace != nil {
-		if err := s.registerCheckoutUse(r.RunID, r.Workspace.Selection.Path); err != nil {
-			return err
-		}
 	}
 	rl := s.runLock(r.RunID)
 	rl.Lock()
@@ -44,7 +51,8 @@ func (s *Store) insert(r *runDoc) (result error) {
 		return err
 	}
 	s.mu.Lock()
-	s.putRunLocked(r.RunID, r)
+	s.reg.runs[r.RunID] = liveRunHeader(r)
+	s.reg.catalog++
 	s.mu.Unlock()
 	return nil
 }

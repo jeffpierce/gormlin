@@ -106,12 +106,7 @@ func (r *recoveryRig) write(id string, kind int) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	job := jobfiles.Job{ID: id, Kind: jobs.Kind, Title: id, State: jobfiles.StateDone, CreatedAt: at, UpdatedAt: at, Body: raw}
-	job.RecoveryPending, err = jobs.LegacyRecoveryPending(job)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	if err := r.h.Jobs.Write(job); err != nil {
+	if err := r.h.Jobs.Write(jobfiles.Job{ID: id, Kind: jobs.Kind, Title: id, State: jobfiles.StateDone, CreatedAt: at, UpdatedAt: at, Body: raw}); err != nil {
 		r.t.Fatal(err)
 	}
 }

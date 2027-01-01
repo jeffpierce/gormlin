@@ -12,11 +12,10 @@ const codexFrameBytes = appserver.MaxRequestParamsBytes
 // conversation rows it carried and how many earlier images became notes.
 // A resumed thread sends no saved rows: Codex keeps its own thread history.
 type contextImportReport struct {
-	ImagesReencoded        int
-	RequestBytes           int
-	HistoryEntriesSent     int
-	HistoryImageNotes      int
-	HistoryDocumentHandles int
+	ImagesReencoded    int
+	RequestBytes       int
+	HistoryEntriesSent int
+	HistoryImageNotes  int
 	// HistoryPartsOmitted counts other providers' opaque parts left off the rows.
 	HistoryPartsOmitted int
 	// HistoryGoalBlocksOmitted counts earlier goal blocks not carried.

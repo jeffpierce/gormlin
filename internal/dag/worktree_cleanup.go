@@ -49,10 +49,14 @@ func (s *Store) cleanupTerminalRun(ctx context.Context, runID seam.OpaqueID) err
 }
 
 // sweepState is what one sweep remembers across runs: paths already warned
-// about and unregistered residuals to summarize once.
+// about, unregistered residuals to summarize once, and the lazily built index
+// of runs that were started inside another run's worker checkout.
 type sweepState struct {
 	warned    map[string]bool
 	residuals map[string]bool
+	nested    map[string][]seam.OpaqueID
+	// nestedGeneration is the saved-run count when nested was read.
+	nestedGeneration uint64
 	// Compare the re-read run's current end with the same pass reference
 	// instant. A resumed run can have ended again since candidate selection.
 	ageAt           time.Time

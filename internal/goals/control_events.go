@@ -3,10 +3,9 @@ package goals
 import (
 	"context"
 	"fmt"
+	"github.com/jeffpierce/gormlin/internal/seam"
 	"slices"
 	"sort"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 func cloneControl(e seam.GoalControlEvent) seam.GoalControlEvent {
@@ -23,7 +22,7 @@ func (s *Store) GoalControlEventsForInboxItems(ctx context.Context, conversation
 	if len(ids) == 0 {
 		return events, nil
 	}
-	if err := s.indexControl(ctx, conversation, "item", ids); err != nil {
+	if err := s.indexConversation(ctx, conversation); err != nil {
 		return nil, err
 	}
 	seen := make(map[*seam.GoalControlEvent]bool)
@@ -52,7 +51,7 @@ func (s *Store) GoalControlEventsForOperations(ctx context.Context, conversation
 	if len(operations) == 0 {
 		return result, nil
 	}
-	if err := s.indexControl(ctx, conversation, "operation", operations); err != nil {
+	if err := s.indexConversation(ctx, conversation); err != nil {
 		return nil, err
 	}
 	s.attr.mu.Lock()
@@ -189,13 +188,3 @@ func sortControlEvents(events []seam.GoalControlEvent) {
 }
 
 var _ seam.GoalControlEventAuthority = (*Store)(nil)
-
-func (s *Store) indexControl(ctx context.Context, conversation seam.OpaqueID, kind string, keys []seam.OpaqueID) error {
-	if conversation == "" {
-		return fmt.Errorf("goals: conversation required for control lookup")
-	}
-	if err := s.indexWorking(ctx); err != nil {
-		return err
-	}
-	return s.indexLinks(ctx, kind, keys...)
-}

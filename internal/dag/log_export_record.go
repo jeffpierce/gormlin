@@ -63,6 +63,9 @@ func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) (seam.DAGLogExpo
 	s.mu.Lock()
 	row := s.reg.runs[receipt.RunID]
 	s.mu.Unlock()
+	if row == nil {
+		return seam.DAGLogExportReceipt{}, invalid("run_missing", "The DAG run does not exist.")
+	}
 	r, _, err := s.readIndexedRun(receipt.RunID, row)
 	if err != nil {
 		return seam.DAGLogExportReceipt{}, err
@@ -87,7 +90,7 @@ func (s *Store) keepLogExport(receipt seam.DAGLogExportReceipt) (seam.DAGLogExpo
 			return seam.DAGLogExportReceipt{}, err
 		}
 		s.mu.Lock()
-		s.putRunLocked(receipt.RunID, updated)
+		s.reg.runs[receipt.RunID] = liveRunHeader(updated)
 		s.mu.Unlock()
 		r = updated
 	}
