@@ -72,7 +72,7 @@ export interface TranscriptThinkingSegment { readonly kind: 'thinking'; readonly
 /** An attached image, or (with generated) one a model produced; a generated
  * failure has an empty uri and names why. */
 export interface TranscriptImageSegment { readonly kind: 'image'; readonly id: string; readonly block: Extract<ToolResultBlock, { kind: 'image' }>; readonly generated?: GeneratedImageInfo; }
-/** A file the operator attached (text file or PDF): shown by name, type and size. */
+/** A non-image file the operator attached: shown by name, type and size. */
 /** The document variant of a result block (the union shares one variant with audio and resource). */
 export type ToolResultFileBlock = Extract<ToolResultBlock, { kind: 'audio' | 'document' | 'resource' }>;
 export interface TranscriptFileSegment { readonly kind: 'file'; readonly id: string; readonly block: ToolResultFileBlock; }

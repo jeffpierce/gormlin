@@ -44,9 +44,9 @@ func largeImagesRefused(ctx context.Context) bool {
 // size not seen here, older images of any size go to get down to
 // limit. Only what is sent as an image or a document counts; a provider that
 // declares no limit (0) keeps every image.
-func (a *Authority) largeImagesToOmit(ctx context.Context, t *imageTally, keepFrom, limit int) map[int]bool {
+func (a *Authority) largeImagesToOmit(ctx context.Context, t *imageTally, keepFrom, limit, nativeDocuments int) map[int]bool {
 	refused := largeImagesRefused(ctx)
-	count := t.pinnedImages + t.documents
+	count := t.pinnedImages + nativeDocuments
 	for i := keepFrom; i < len(t.replayedBlocks); i++ {
 		if !t.replayedText[i] {
 			count++

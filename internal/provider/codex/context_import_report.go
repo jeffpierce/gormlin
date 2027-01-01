@@ -73,7 +73,7 @@ func logContextImport(log *slog.Logger, announcement importAnnouncement) {
 		"continuation_mode", announcement.mode, "continuation_reason", announcement.reason,
 		"summary_bytes", announcement.summaryBytes, "saved_history_sent", r.HistoryEntriesSent > 0,
 		"history_entries_sent", r.HistoryEntriesSent, "history_image_notes", r.HistoryImageNotes, "history_foreign_parts_omitted", r.HistoryPartsOmitted,
-		"history_goal_blocks_omitted", r.HistoryGoalBlocksOmitted,
+		"history_goal_blocks_omitted", r.HistoryGoalBlocksOmitted, "history_document_handles", r.HistoryDocumentHandles,
 		"images_reencoded", r.ImagesReencoded, "request_bytes", r.RequestBytes}
 	if announcement.codexError != "" {
 		attrs = append(attrs, "codex_error", announcement.codexError)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeffpierce/gormlin/internal/provider/openai/modelpage"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -26,8 +27,14 @@ func decodeOpenAI(raw []byte) ([]seam.ProviderModel, error) {
 			continue
 		}
 		model := seam.ProviderModel{ID: item.ID, DisplayName: item.ID, CreatedAt: optionalOpenAIUnixSeconds(item.Created, item.ID), RemoteModel: item.ID, RemoteHost: "api.openai.com"}
-		if purpose := openAINonChatPurpose(item.ID); purpose != "" {
+		if purpose, chatAudio := openAIChatSupport(item.ID); purpose != "" {
 			model.UnavailableReason = seam.ChatUnsupportedOpenAIPrefix + purpose
+		} else if chatAudio {
+			// Enrolled discovery replaces this fallback with the model page's
+			// input modalities when published (openai.attachPublishedFacts).
+			model.Capabilities = &seam.ModelCapabilities{InputModalities: []string{"text", "audio"}}
+			slog.Debug("openai chat audio fallback applied", "module", string(seam.ModuleModelDiscovery),
+				"model_id", item.ID, "basis", "chat_completions_audio_family", "input_modalities", model.Capabilities.InputModalities)
 		}
 		out = append(out, model)
 	}
@@ -38,8 +45,8 @@ func decodeOpenAI(raw []byte) ([]seam.ProviderModel, error) {
 // openAINonChatRules name the OpenAI model families /v1/models lists that
 // cannot serve a chat turn on this route (Chat Completions or Responses).
 // /v1/models reports no capability, so the family is read from the model ID.
-// Every rule names a whole family OpenAI serves on a non-chat endpoint; an ID
-// no rule names stays a chat candidate, so a new chat model (gpt-6-luna) is
+// After the Chat Completions audio exceptions below, an ID no rule names
+// stays a chat candidate, so a new chat model (gpt-6-luna) is
 // never hidden. A rule that misses leaves a pickable row whose send names
 // OpenAI's own refusal; a rule that over-matched would hide a chat model.
 var openAINonChatRules = []struct{ kind, value, purpose string }{
@@ -53,21 +60,27 @@ var openAINonChatRules = []struct{ kind, value, purpose string }{
 	{"token", "sora", "video"},               // sora-2, sora-2-pro
 	{"token", "moderation", "moderation"},    // omni-moderation-latest, text-moderation-stable
 	{"token", "realtime", "realtime"},        // gpt-realtime, gpt-4o-realtime-preview (Realtime API only)
-	{"token", "audio", "audio"},              // gpt-audio, gpt-4o-audio-preview: refuse text-only turns
+	{"token", "audio", "audio"},              // other audio endpoints
 	{"exact", "babbage-002", "completions"},  // legacy /v1/completions only
 	{"exact", "davinci-002", "completions"},  // legacy /v1/completions only
 	{"prefix", "gpt-3.5-turbo-instruct", "completions"},
 	{"prefix", "computer-use", "computer_use"}, // computer-use-preview needs the computer tool
 }
 
-// openAINonChatPurpose returns the non-chat purpose of an OpenAI model ID, or
-// "" for a chat candidate. A fine-tuned ID
+// openAIChatSupport returns a non-chat purpose (empty for a chat candidate)
+// and whether the family takes input_audio on Chat Completions. A fine-tuned ID
 // (ft:<base>:<org>:<suffix>:<id>) is judged by its base model only, never by
 // the owner's free-form suffix.
-func openAINonChatPurpose(id string) string {
+func openAIChatSupport(id string) (nonChatPurpose string, chatAudio bool) {
 	base := strings.ToLower(id)
 	if rest, fineTuned := strings.CutPrefix(base, "ft:"); fineTuned {
 		base, _, _ = strings.Cut(rest, ":")
+	}
+	// Match only these exact families and their dated snapshots, never a
+	// prefix that could also admit a realtime, transcription or speech model.
+	switch modelpage.PageID(base) {
+	case "gpt-audio", "gpt-audio-mini", "gpt-audio-1.5", "gpt-4o-audio-preview", "gpt-4o-mini-audio-preview":
+		return "", true
 	}
 	tokens := strings.FieldsFunc(base, func(r rune) bool { return r == '-' || r == '_' || r == ':' || r == '/' })
 	for _, candidate := range openAINonChatRules {
@@ -83,10 +96,10 @@ func openAINonChatPurpose(id string) string {
 			}
 		}
 		if matched {
-			return candidate.purpose
+			return candidate.purpose, false
 		}
 	}
-	return ""
+	return "", false
 }
 
 // optionalOpenAIUnixSeconds keeps OpenAI's model-object creation timestamp distinct

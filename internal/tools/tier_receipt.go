@@ -48,6 +48,9 @@ func admissionResource(family, action string, args map[string]any, roots []strin
 	switch family {
 	case "fs":
 		resource := Resource{Kind: "path", Primary: stringValue(args, "path")}
+		if _, ok := AttachmentDigest(resource.Primary); action == "read" && ok {
+			resource.Kind = "attachment"
+		}
 		if action == "move" {
 			resource.Primary, resource.Secondary = stringValue(args, "source"), stringValue(args, "destination")
 		}
