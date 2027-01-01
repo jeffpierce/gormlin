@@ -30,13 +30,54 @@ func recoveryFlagsOnly(fs *flag.FlagSet) bool {
 
 // Called with the profile's exclusive headless writer claim. Do not compose
 // any runtime owners, resume work, dispatch notifications or change histories.
-func prepareJobRecovery(ctx context.Context, root string, log *slog.Logger, stdout, stderr io.Writer) int {
-	started := time.Now()
-	files, err := filestore.New(root, log)
-	var inspected, outstanding int
-	if err == nil {
-		inspected, outstanding, err = prepareJobOwners(ctx, files, log, stdout)
+func (flags cliFlags) runJobPreparation(ctx context.Context, root string, log *slog.Logger, stdout, stderr io.Writer) int {
+	// The retained scan exists only inside the standalone command. Refuse a
+	// call from normal startup before opening the profile for preparation.
+	if !flags.prepareJobRecovery || !flags.noWindow {
+		fmt.Fprintln(stderr, "gormlin: job preparation requires --prepare-job-recovery [--data-root PATH] alone")
+		return exitUsage
 	}
+	started := time.Now()
+	inspected, outstanding, err := func() (inspected, outstanding int, err error) {
+		files, err := filestore.New(root, log)
+		if err != nil {
+			return 0, 0, err
+		}
+		store, err := jobfiles.BeginRecoveryPreparation(files, log)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer func() { err = errors.Join(err, store.Close()) }()
+		// Older command results stay flat for the storage retention pass. All
+		// other archive placement must finish before we index either home.
+		report, err := store.MoveArchiveIntoMonths(ctx, jobs.Kind)
+		if err != nil {
+			return 0, 0, fmt.Errorf("file archived jobs by month: %w", err)
+		}
+		fmt.Fprintf(stdout, "gormlin: jobs archive filed by month: moved=%d already_monthly=%d failed=%d\n", report.Moved, report.AlreadyMonthly, report.Failed)
+		for _, prepare := range []func(context.Context, *filestore.Store, *jobfiles.Store) error{
+			conversation.PrepareChildHistory, jobs.PrepareRunIndex, review.PrepareRecovery,
+		} {
+			if err = prepare(ctx, files, store); err != nil {
+				return 0, 0, err
+			}
+		}
+		classify := recoveryClassifier(ctx, files)
+		return store.PrepareRecovery(ctx, func(e jobfiles.RetainedEntry) (bool, error) {
+			if e.Job.Kind == jobfiles.TrackedDAGKind {
+				if err := dag.PrepareLegacyCheckouts(files, e.Job); err != nil {
+					return false, err
+				}
+			}
+			if !e.Archived {
+				return classify(e.Job)
+			}
+			if e.Job.Kind == jobs.Kind {
+				return jobs.LegacyArchivedRecoveryPending(e.Job)
+			}
+			return false, nil
+		}, func() error { return dag.FinishLegacyCheckouts(files) })
+	}()
 	if err != nil {
 		fmt.Fprintf(stderr, "gormlin: job recovery preparation for %s failed after %d headers: %v\n", root, inspected, err)
 		return exitFailure
@@ -65,41 +106,4 @@ func recoveryClassifier(ctx context.Context, files *filestore.Store) func(jobfil
 		}
 		return false, nil
 	}
-}
-
-func prepareJobOwners(ctx context.Context, files *filestore.Store, log *slog.Logger, stdout io.Writer) (inspected, outstanding int, err error) {
-	store, err := jobfiles.BeginRecoveryPreparation(files, log)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer func() { err = errors.Join(err, store.Close()) }()
-	// Older command results stay flat for the storage retention pass. All
-	// other archive placement must finish before we index either home.
-	report, err := store.MoveArchiveIntoMonths(ctx, jobs.Kind)
-	if err != nil {
-		return 0, 0, fmt.Errorf("file archived jobs by month: %w", err)
-	}
-	fmt.Fprintf(stdout, "gormlin: jobs archive filed by month: moved=%d already_monthly=%d failed=%d\n", report.Moved, report.AlreadyMonthly, report.Failed)
-	for _, prepare := range []func(context.Context, *filestore.Store, *jobfiles.Store) error{
-		conversation.PrepareChildHistory, jobs.PrepareRunIndex, review.PrepareRecovery,
-	} {
-		if err = prepare(ctx, files, store); err != nil {
-			return 0, 0, err
-		}
-	}
-	classify := recoveryClassifier(ctx, files)
-	return store.PrepareRecovery(ctx, func(e jobfiles.RetainedEntry) (bool, error) {
-		if e.Job.Kind == jobfiles.TrackedDAGKind {
-			if err := dag.PrepareLegacyCheckouts(files, e.Job); err != nil {
-				return false, err
-			}
-		}
-		if !e.Archived {
-			return classify(e.Job)
-		}
-		if e.Job.Kind == jobs.Kind {
-			return jobs.LegacyArchivedRecoveryPending(e.Job)
-		}
-		return false, nil
-	}, func() error { return dag.FinishLegacyCheckouts(files) })
 }

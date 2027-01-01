@@ -24,8 +24,9 @@ type hubRoute struct {
 }
 
 type rolloverBootstrap struct {
-	command seam.OpaqueID
-	content string
+	spawnedChild bool
+	command      seam.OpaqueID
+	content      string
 }
 
 // contextHub is the in-process state of the conversation directory: standing

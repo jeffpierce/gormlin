@@ -55,7 +55,13 @@ func newer(a, b conversationFacts) bool {
 // catalog revision; a changed revision refuses the page.
 func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationCatalogQuery) (out seam.ConversationCatalog, err error) {
 	started, trace := time.Now(), &catalogTrace{}
-	defer func() { s.logCatalogRead(query, out, trace, started, err) }()
+	out, err = queryConversations(ctx, query, trace)
+	s.logCatalogRead(query, out, trace, started, err)
+	return out, err
+}
+
+// Page assembly has no Store: listing a chat must not open its worker job.
+func queryConversations(ctx context.Context, query seam.ConversationCatalogQuery, trace *catalogTrace) (out seam.ConversationCatalog, err error) {
 	out.Conversations = []seam.ConversationCatalogEntry{}
 	limit := query.Limit
 	if limit == 0 {
@@ -110,9 +116,9 @@ func (s *Store) QueryConversations(ctx context.Context, query seam.ConversationC
 			Title: f.Title, MetadataRevision: f.MetadataRevision, RootConversationID: f.Root,
 			ParentConversationID: f.Parent, BranchHeadID: f.BranchHead, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt, MessageCount: f.MessageCount}
 		entry.IsCurrentMain = entry.ConversationID == out.StandingRoute.Target.ConversationID
-		entry.SpawnedChild, err = s.spawnedChildConversation(ctx, entry.ConversationID)
-		if err != nil {
-			return out, err
+		entry.SpawnedChild = f.spawnedChild()
+		if entry.SpawnedChild {
+			trace.children++
 		}
 		entry.IsCurrentAgentMain, err = agentMain(ctx, entry.StandingAgentID, entry.ConversationID)
 		if err != nil {
@@ -147,7 +153,7 @@ func (s *Store) logCatalogRead(query seam.ConversationCatalogQuery, out seam.Con
 	s.log.Log(context.Background(), level, "conversation: catalog read", "module", string(seam.ModuleConversation), "outcome", outcome,
 		"limit", limit, "cursor_present", query.Cursor != "", "rows", len(out.Conversations), "has_next", out.NextCursor != nil,
 		"transcripts_known", trace.listed, "transcripts_parsed", trace.loaded, "conversations_derived", trace.computed, "conversations_kept", trace.kept,
-		"conversations_from_summaries", trace.summaries,
+		"conversations_from_summaries", trace.summaries, "child_rows", trace.children,
 		"catalog_revision", out.Revision, "standing_route_id", out.StandingRoute.RouteID, "route_revision", out.StandingRoute.Revision,
 		"main_conversation_id", out.StandingRoute.Target.ConversationID, "elapsed_ms", elapsed.Milliseconds(),
 		"error_type", causeType, "cause", cause)

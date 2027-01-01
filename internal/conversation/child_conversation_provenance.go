@@ -8,53 +8,15 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-type committedRollovers struct {
-	predecessors map[seam.OpaqueID]seam.ContextRollover
-	successors   map[seam.OpaqueID]seam.ContextRollover
-}
-
-// readCommittedRollovers indexes the committed links the hub holds by
-// predecessor and by successor. Should two records name the same
-// conversation, the one added to hub.rolloverOrder last is used (order, not
-// record times).
-func readCommittedRollovers() committedRollovers {
-	out := committedRollovers{predecessors: map[seam.OpaqueID]seam.ContextRollover{}, successors: map[seam.OpaqueID]seam.ContextRollover{}}
+// Both lists use transcript facts only. Permission and dispatch checks
+// continue to use the exact assignment, not this display label.
+func (f conversationFacts) spawnedChild() bool {
+	if f.SpawnedChild {
+		return true
+	}
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
-	for _, id := range hub.rolloverOrder {
-		record := hub.rollovers[id]
-		if record == nil || record.view.Phase != "committed" || record.view.Successor == nil {
-			continue
-		}
-		v := record.view
-		if old, ok := out.predecessors[v.Predecessor.ConversationID]; ok {
-			slog.Debug("committed rollovers share a predecessor; the last added is used", "module", "conversation",
-				"conversation_id", v.Predecessor.ConversationID, "replaced_command_id", old.CommandID, "command_id", v.CommandID)
-		}
-		if old, ok := out.successors[v.Successor.ConversationID]; ok {
-			slog.Debug("committed rollovers share a successor; the last added is used", "module", "conversation",
-				"conversation_id", v.Successor.ConversationID, "replaced_command_id", old.CommandID, "command_id", v.CommandID)
-		}
-		out.predecessors[v.Predecessor.ConversationID] = v
-		out.successors[v.Successor.ConversationID] = v
-	}
-	return out
-}
-
-// Parent coordinates alone do not distinguish forks from spawned children.
-// Check only the requested chat and its committed predecessors.
-func (s *Store) spawnedChildConversation(ctx context.Context, id seam.OpaqueID) (bool, error) {
-	chain, err := recordedConversationPredecessors(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	for _, chat := range chain {
-		admissions, err := s.childChatAdmissions(chat)
-		if err != nil || len(admissions) > 0 {
-			return len(admissions) > 0, err
-		}
-	}
-	return false, nil
+	return hub.bootstraps[f.ConversationID].spawnedChild
 }
 
 // recordedConversationPredecessors walks the committed rollover links back

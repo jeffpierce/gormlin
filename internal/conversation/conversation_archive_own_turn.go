@@ -48,5 +48,5 @@ func (s *Store) applyAfterOwnTurn(ctx context.Context, cmd seam.ConversationArch
 		}
 	}()
 	return seam.ConversationArchiveReply{ConversationID: cmd.ConversationID, Action: action, Title: facts.Title,
-		Kind: s.conversationKind(ctx, facts), AppliesAfterReply: true}
+		Kind: facts.conversationKind(), AppliesAfterReply: true}
 }

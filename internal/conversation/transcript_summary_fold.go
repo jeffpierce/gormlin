@@ -13,7 +13,9 @@ import (
 // transcript keeps its fold (summaryOf), so the summary rewritten after an
 // append folds only the appended line.
 type summaryFold struct {
-	seen int
+	seen      int
+	firstMeta int // one-based creation fact, before any rename
+	childTurn bool
 	// lastFact is the index of the last line of each fact name.
 	lastFact map[string]int
 	// The first admission line and whether a result line came, by operation.
@@ -49,12 +51,17 @@ func (f *summaryFold) add(index int, line transcriptFileLine) {
 	case line.Kind == factKinds:
 		f.lastFact[line.Fact] = index
 		switch {
+		case line.Fact == factMeta && f.firstMeta == 0:
+			f.firstMeta = index + 1
 		case line.Fact == factPolicyHold:
 			f.addHold(line)
 		case line.Fact == factRollover:
 			f.rollovers = append(f.rollovers, append(json.RawMessage(nil), line.Value...))
 		}
 	case line.Kind == "admission":
+		if line.Origin != nil && line.Origin.Work != nil && line.Origin.Work.OriginKind == "child" {
+			f.childTurn = true
+		}
 		if _, admitted := f.admissionLine[line.OperationID]; !admitted {
 			f.admissionLine[line.OperationID] = index
 		}

@@ -107,7 +107,7 @@ func boot(flags cliFlags, stdout, stderr io.Writer, gate Gate, gateErr error) in
 		// Offline placement receipts go to the terminal, not the host's log file.
 		earlyHandler.SetLevel(slog.LevelInfo)
 		defer stderrSink.CloseWithin(stderrFlushTimeout)
-		return prepareJobRecovery(ctx, launchRoot, early, stdout, stderr)
+		return flags.runJobPreparation(ctx, launchRoot, early, stdout, stderr)
 	}
 	bootClock.mark("prepare-root")
 	logsDir := filepath.Join(launchRoot, "logs")

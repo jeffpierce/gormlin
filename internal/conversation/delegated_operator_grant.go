@@ -135,6 +135,12 @@ func (s *Store) legacyChildAssignmentGrant(id seam.OpaqueID) (*seam.OperatorGran
 	return nil, false
 }
 
+// Before roots recorded child authority, a fork was created with a preserved
+// title; child admission used explicit or pending and then set the lineage.
+func legacyChildLineage(first, latest ConversationMeta) bool {
+	return latest.ParentID != "" && (first.TitleSource == "pending" || first.TitleSource == "explicit")
+}
+
 // legacyDelegatedGrant reads a helper's grant from the first lines of a
 // transcript written before roots named helpers: its child admission, or the
 // rollover it continues. It reads at most 128 KiB and stops at the first
@@ -153,9 +159,6 @@ func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.Opaq
 	bounded := &io.LimitedReader{R: stream, N: prefixBound}
 	reader := bufio.NewReaderSize(bounded, 4096)
 	var firstMeta, meta ConversationMeta
-	childMeta := func() bool {
-		return meta.ParentID != "" && (firstMeta.TitleSource == "pending" || firstMeta.TitleSource == "explicit")
-	}
 	for number := 1; number <= 32; number++ {
 		if err := ctx.Err(); err != nil {
 			return nil, false, "", err
@@ -191,7 +194,7 @@ func (f *TranscriptFiles) legacyDelegatedGrant(ctx context.Context, id seam.Opaq
 			}
 		}
 	}
-	return nil, childMeta(), "", nil
+	return nil, legacyChildLineage(firstMeta, meta), "", nil
 }
 
 func operatorGrantTranscriptUnavailable(err error) error {

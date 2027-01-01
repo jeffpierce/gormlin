@@ -96,6 +96,7 @@ func (r *retainedRolloverIndex) publish() int {
 	hub.mu.Lock()
 	defer hub.mu.Unlock()
 	rebuilt := 0
+	legacy := make(map[seam.OpaqueID]seam.OpaqueID)
 	for _, entry := range r.facts {
 		v := entry.fact.View
 		if held := heldRolloverLocked(v); held != "" {
@@ -108,10 +109,36 @@ func (r *retainedRolloverIndex) publish() int {
 		start.Writer = v.Writer
 		hub.rolloverOrder = append(hub.rolloverOrder, v.CommandID)
 		hub.rollovers[v.CommandID] = &rolloverRecord{view: v, start: start}
-		hub.bootstraps[v.Successor.ConversationID] = rolloverBootstrap{command: v.CommandID, content: v.Bootstrap}
+		child := false
+		if entry.fact.Authority != nil {
+			child = entry.fact.Authority.Child != nil
+		} else {
+			legacy[v.Predecessor.ConversationID] = v.Successor.ConversationID
+		}
+		hub.bootstraps[v.Successor.ConversationID] = rolloverBootstrap{command: v.CommandID, content: v.Bootstrap, spawnedChild: child}
 		rebuilt++
 	}
+	// Old links lack authority. Follow them forward from known children, not
+	// in timestamp order. Each link is marked at most once, even in a cycle.
+	for pred := range legacy {
+		if !hub.bootstraps[pred].spawnedChild && !r.childSummary(pred) {
+			continue
+		}
+		for id := legacy[pred]; id != "" && !hub.bootstraps[id].spawnedChild; id = legacy[id] {
+			b := hub.bootstraps[id]
+			b.spawnedChild = true
+			hub.bootstraps[id] = b
+		}
+	}
 	return rebuilt
+}
+
+func (r *retainedRolloverIndex) childSummary(pred seam.OpaqueID) bool {
+	sum := r.summaries[false][string(pred)]
+	if sum == nil {
+		sum = r.summaries[true][string(pred)]
+	}
+	return sum != nil && sum.Facts != nil && sum.Facts.SpawnedChild
 }
 
 // heldRolloverLocked names the record the hub already holds for this

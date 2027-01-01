@@ -20,6 +20,7 @@ type catalogFactsMemo struct {
 
 // catalogTrace counts what one list read did with each transcript.
 type catalogTrace struct {
+	children  int // rows classified as workers by the transcript and rollover facts
 	listed    int // transcript files listed
 	loaded    int // transcripts parsed from disk by this read
 	computed  int // conversations whose facts were derived again
@@ -150,6 +151,20 @@ func factsOfState(id seam.OpaqueID, state *transcriptFileState) (conversationFac
 	out := conversationFacts{ConversationID: id, UpdatedAt: updated, MessageCount: messages, StandingAgentID: seam.OpaqueID(root.StandingAgentID),
 		HeadID: seam.OpaqueID(head.HeadID), Generation: int(head.Generation), CreatedAt: root.CreatedAt,
 		Title: meta.Title, TitleSource: meta.TitleSource, MetadataRevision: meta.Revision, Root: seam.OpaqueID(meta.RootID)}
+	// The catalog already owns these facts. It must not open an assignment to
+	// decide whether to list a chat, even when the job has since been deleted.
+	out.SpawnedChild = root.ChildAuthority != nil
+	if root.OperatorGrantCoverage == 0 && !out.SpawnedChild {
+		fold := state.summaryOf()
+		out.SpawnedChild = fold.childTurn
+		if !out.SpawnedChild && meta.ParentID != "" && fold.firstMeta != 0 {
+			var first ConversationMeta
+			if _, err := readStateFactAt(string(id), state, factMeta, fold.firstMeta-1, &first); err != nil {
+				return conversationFacts{}, err
+			}
+			out.SpawnedChild = legacyChildLineage(first, meta)
+		}
+	}
 	if meta.ParentID != "" {
 		parent := seam.OpaqueID(meta.ParentID)
 		out.Parent = &parent

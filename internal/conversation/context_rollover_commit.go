@@ -189,7 +189,7 @@ func (s *Store) CommitContextRollover(ctx context.Context, commandID seam.Opaque
 	record.settling = true
 	record.pendingFact, record.retryPending = nil, false
 	view = committed
-	hub.bootstraps[successor.ConversationID] = rolloverBootstrap{command: commandID, content: view.Bootstrap}
+	hub.bootstraps[successor.ConversationID] = rolloverBootstrap{command: commandID, content: view.Bootstrap, spawnedChild: fact.Authority != nil && fact.Authority.Child != nil}
 	hub.catalogRev++
 	rev := hub.catalogRev
 	hub.mu.Unlock()

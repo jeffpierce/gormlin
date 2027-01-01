@@ -16,6 +16,7 @@ type conversationFacts struct {
 	// UpdatedAt is the last turn activity, or CreatedAt before the first turn.
 	UpdatedAt          time.Time
 	MessageCount       int
+	SpawnedChild       bool // display provenance only, never an authorization decision
 	Title, TitleSource string
 	MetadataRevision   int64
 	Root               seam.OpaqueID

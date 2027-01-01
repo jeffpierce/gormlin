@@ -65,9 +65,9 @@ export function useConversationControllers(options: UseConversationControllersOp
       const page = await client.conversationCatalog({ limit: 100, cursor });
       if (managedRecovery && capturedReady !== readyRef.current) throw new Error('Catalog connection changed.');
       if (context && (context.signal.aborted || !context.isCurrent())) throw new Error('Catalog recovery expired.');
+      if (generation !== refreshGeneration.current) { if (context) throw new Error('Catalog read superseded.'); return []; }
       rows.push(...page.conversations); cursor = page.next_cursor ?? undefined;
       if (cursor === undefined) {
-        if (generation !== refreshGeneration.current) { if (context) throw new Error('Catalog read superseded.'); return []; }
         setCatalog(rows); setRoute(page.standing_route);
         write((items) => Object.fromEntries(Object.entries(items).map(([id, item]) => {
           const row = rows.find((entry) => entry.conversation_id === id);
