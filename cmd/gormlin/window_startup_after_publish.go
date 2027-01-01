@@ -12,8 +12,9 @@ import (
 //
 //   - the browser's paint gate starts its timeout, and the browser's phase B
 //     (restore_tabs, initial_navigation, ready) waits on it (browser_startup_deferred.go);
+//   - the jobs index and the full child assignments load (cmd/gormlin/boot_background.go);
 //   - the review history loads (cmd/gormlin/review_load.go);
-//   - the job-result recovery pass checks outstanding deliveries
+//   - the job-result recovery pass reads the parent transcripts of finished jobs
 //     (jobcomposition.go);
 //   - the native toast, taskbar badge and Discord alert deliveries prime and start
 //     (alerts_start.go);
@@ -22,7 +23,7 @@ import (
 //   - this computer's Ollama, when it is needed and does not run (onboarding_embedding.go);
 //   - the storage cleanup's scheduled passes (first one a few minutes in, then hourly;
 //     storage_sweep.go).
-//   - the transcript mover, which files chats that earlier versions archived flat into
+//   - the archive month mover, which files what earlier versions archived flat into
 //     month folders (archive_months.go).
 //
 // To add more, call w.afterPublishTask(name, fn): it tracks the goroutine with
@@ -44,6 +45,7 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 		w.workers.Add(1)
 		go func() { defer w.workers.Done(); normal.browser.runDeferredStartup(w.ctx) }()
 	}
+	w.startBootBackground() // jobs index + full child assignments (boot_background.go)
 	// nil keeps the worktree age policy off (worktree_sweep.go)
 	var storageSettings seam.StorageSettingsReader
 	if c.d.configAuthority != nil {
@@ -64,8 +66,8 @@ func (w *windowStartup) startAfterPublish(normal *windowNormal, c *normalComposi
 	if normal.localModels != nil && c.d.configAuthority != nil {
 		w.afterPublishTask("needed_ollama", func() { w.startNeededOllama(c.d, normal.localModels) })
 	}
-	w.startStorageSweep(c) // storage cleanup: first pass a few minutes from now, then hourly (storage_sweep.go)
-	w.startArchiveMonthMover()
+	w.startStorageSweep(c)      // storage cleanup: first pass a few minutes from now, then hourly (storage_sweep.go)
+	w.startArchiveMonthMover(c) // files flat archived jobs and chats into month folders (archive_months.go)
 }
 
 // afterPublishTask runs fn on its own goroutine, owned by the window's workers,

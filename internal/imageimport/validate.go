@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/jeffpierce/gormlin/internal/imageprep"
 	"github.com/jeffpierce/gormlin/internal/seam"
@@ -61,28 +60,18 @@ func safeBasename(name string) string {
 	}
 	var b strings.Builder
 	for _, r := range name {
-		if !unicode.IsControl(r) && r != '/' && r != '\\' {
-			b.WriteRune(r)
+		if unicode.IsControl(r) || r == '/' || r == '\\' {
+			continue
+		}
+		b.WriteRune(r)
+		if b.Len() >= 255 {
+			break
 		}
 	}
-	name = b.String()
-	if name == "" {
+	if b.Len() == 0 {
 		return "attachment"
 	}
-	if len(name) <= 255 {
-		return name
-	}
-	ext := filepath.Ext(name)
-	for len(ext) > 254 {
-		_, n := utf8.DecodeLastRuneInString(ext)
-		ext = ext[:len(ext)-n]
-	}
-	stem := strings.TrimSuffix(name, filepath.Ext(name))
-	for len(stem)+len(ext) > 255 {
-		_, n := utf8.DecodeLastRuneInString(stem)
-		stem = stem[:len(stem)-n]
-	}
-	return stem + ext
+	return b.String()
 }
 
 func contentBlock(kind seam.ContentBlockType, uri, mediaType string, size int64, filename string) seam.ContentBlock {

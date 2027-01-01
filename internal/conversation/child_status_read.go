@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -58,11 +59,10 @@ func (s *Store) ReadScopedChildStatus(ctx context.Context, operation, standing, 
 	if err != nil {
 		return out, fmt.Errorf("read child assignment: %w", err)
 	}
-	record, err := decodeChildAssignment(job)
-	if err != nil {
-		return out, err
+	var record childOriginRecord
+	if err = json.Unmarshal(job.Body, &record); err != nil {
+		return out, fmt.Errorf("decode child assignment: %w", err)
 	}
-	record.collapseResultRows()
 	owner := record.Admission.Producer
 	if !childMessageOwnerMatches(caller, owner) {
 		decision = "foreign_parent"

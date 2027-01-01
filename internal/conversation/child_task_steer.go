@@ -66,11 +66,11 @@ func (s *Store) steerTask(ctx context.Context, origin seam.OpaqueID, withdrawnBy
 	if err != nil || state.Over != "" {
 		return state, err
 	}
-	rows, err := s.childResultsOf(origin)
+	st, err := s.children()
 	if err != nil {
 		return state, err
 	}
-	if latest := latestStateResult(rows); latest != nil && latest.CloseoutRolloverCommandID == "" && !openTurnRow(latest) {
+	if latest := latestStateResult(st.originResults(origin)); latest != nil && latest.CloseoutRolloverCommandID == "" && !openTurnRow(latest) {
 		state.Over = "the attempt already ended " + string(latest.Outcome)
 	}
 	return state, nil

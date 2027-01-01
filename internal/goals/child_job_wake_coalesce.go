@@ -28,16 +28,12 @@ func (s *Store) TryBeginChildJobObservation(ctx context.Context, target seam.Job
 		return nil, false, err
 	}
 	if !acquired {
-		id, err := s.childOwner(ctx, target.JobID)
+		all, err := files.ListRetainedStrict(KindGoal)
 		if err != nil {
 			return nil, false, fmt.Errorf("coalesce goal child observation: %w", err)
 		}
 		found := false
-		if id != "" {
-			job, err := s.readJob(id)
-			if err != nil {
-				return nil, false, err
-			}
+		for _, job := range all {
 			g, err := s.hist.selected(ctx, job, "children")
 			if err != nil {
 				return nil, false, fmt.Errorf("coalesce goal child observation %s: %w", job.ID, err)

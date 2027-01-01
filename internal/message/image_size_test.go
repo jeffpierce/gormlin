@@ -109,52 +109,6 @@ func TestManyLargeImagesFitTheRequest(t *testing.T) {
 	if sent := earlierSent(&anthropic.Adapter{}, req); sent != 17 {
 		t.Fatalf("19 images and 2 PDFs: Anthropic got %d of 18 earlier images, want 17", sent)
 	}
-
-	// At exactly 20 replay images, only an actual native document can
-	// displace the one oversized image. A budget fallback must stay text.
-	small := req.Command.Input.Blocks[0]
-	req.History.Entries = []seam.TranscriptEntry{{Input: seam.Content{Blocks: []seam.ContentBlock{large}}}}
-	for range 19 {
-		req.History.Entries = append(req.History.Entries, seam.TranscriptEntry{Input: seam.Content{Blocks: []seam.ContentBlock{small}}})
-	}
-	text := object(seam.ContentBlockDocument, "text/plain")
-	text.Filename = "notes.txt"
-	for _, tc := range []struct {
-		name   string
-		file   seam.ContentBlock
-		native bool
-	}{
-		{"text", text, false},
-		{"local", object(seam.ContentBlockDocument, "application/octet-stream"), false},
-		{"archive", attachDocsPut(t, store, "site.zip", "application/zip", attachDocsZip(t, "site")).block, false},
-		{"over budget", budgetBlock(seam.ContentBlockDocument, "application/pdf", attachmentInlineBudget+1, "a"), false},
-		{"native PDF", pdf, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			input := req
-			input.Command.Input = seam.Content{Blocks: []seam.ContentBlock{tc.file}}
-			input.WorkingTurns = &seam.WorkingTurnSequence{Turns: []seam.WorkingTurn{{
-				Role: seam.WorkingTurnUser, Content: input.Command.Input,
-			}}}
-			got, _, err := authority.hydrateImages(context.Background(), &anthropic.Adapter{}, input, false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if original := input.WorkingTurns.Turns[0].Content.Blocks[0]; original.Type != seam.ContentBlockDocument || len(original.Data) != 0 {
-				t.Fatal("materialized the canonical working turn")
-			}
-			file := got.WorkingTurns.Turns[0].Content.Blocks[0]
-			if (file.Type == seam.ContentBlockDocument) != tc.native {
-				t.Fatalf("unexpected attachment form %s", file.Type)
-			}
-			for i, entry := range got.History.Entries {
-				side := sentImageSide(t, entry.Input.Blocks[0])
-				if (side == 0) != (i == 0 && tc.native) {
-					t.Fatalf("replay image %d side=%d, native document=%v", i, side, tc.native)
-				}
-			}
-		})
-	}
 }
 
 // sentImageSide is the longest side of the image a block sends, 0 for none.

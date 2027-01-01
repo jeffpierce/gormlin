@@ -27,9 +27,6 @@ func encodeSubscriptionResponsesRequest(prepared []byte) ([]byte, error) {
 	}
 	input := make([]any, 0, len(chat.Messages))
 	for _, m := range chat.Messages {
-		if hasAudioPart(m.Parts) {
-			return nil, refuseDetail("file_type_unsupported", "audio_needs_chat_completions")
-		}
 		if len(m.ResponsesItems) > 0 {
 			for _, raw := range m.ResponsesItems {
 				var item struct{ Type, Name, CallID string }

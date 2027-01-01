@@ -7,7 +7,8 @@ import (
 )
 
 // childResultsOf lists the captured results of one child origin, oldest first.
-// A completed assignment need not be in the recovery book.
+// They come from the child's job file (rebuilt into the book at boot), so a
+// child that finished before a restart still has them.
 func (s *Store) childResultsOf(origin seam.OpaqueID) ([]seam.ChildResultObservation, error) {
 	root, err := s.childCapturePendingRoot()
 	if err != nil {
@@ -27,21 +28,7 @@ func (s *Store) childResultsOf(origin seam.OpaqueID) ([]seam.ChildResultObservat
 			out = append(out, obs)
 		}
 	}
-	_, live := st.origins[origin]
-	_, recovered := st.recoveredOrigins[origin]
 	st.mu.Unlock()
-	if !live && !recovered {
-		rec, _, err := s.coldChild(origin, false)
-		if err != nil {
-			return nil, err
-		}
-		out = nil
-		for _, r := range rec.Results {
-			if r.ChildWorkOriginID == origin {
-				out = append(out, resultHeader(r))
-			}
-		}
-	}
 	if err = checkPendingChildCaptureOrigin(root, origin); err != nil {
 		return nil, err
 	}
@@ -73,20 +60,6 @@ func (s *Store) childResultByInvocationOperation(operation seam.OpaqueID) (seam.
 		}
 	}
 	st.mu.Unlock()
-	if !ok {
-		records, err := s.historicalChildren("operation", operation)
-		if err != nil {
-			return found, false, err
-		}
-		for _, rec := range records {
-			for _, r := range rec.Results {
-				if r.ChildWorkOriginID == rec.Admission.WorkOriginID && (r.OriginalOperationID == operation || r.Source.OperationID == operation) {
-					found, ok = resultHeader(r), true
-					break
-				}
-			}
-		}
-	}
 	if err = checkPendingChildCaptureOperation(root, operation); err != nil {
 		return seam.ChildResultObservation{}, false, err
 	}

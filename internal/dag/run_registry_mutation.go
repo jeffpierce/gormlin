@@ -97,6 +97,9 @@ func (s *Store) mutateRunWait(id seam.OpaqueID, exact bool, wait *fenceWait, fn 
 	s.mu.Lock()
 	row := s.reg.runs[id]
 	s.mu.Unlock()
+	if !exact && row == nil {
+		return invalid("run_missing", "The DAG run does not exist.")
+	}
 	r, expected, err := s.readIndexedRun(id, row)
 	if err != nil {
 		return err
@@ -134,7 +137,8 @@ func (s *Store) mutateRunWait(id seam.OpaqueID, exact bool, wait *fenceWait, fn 
 		})
 		if adopted != nil {
 			s.mu.Lock()
-			s.putRunLocked(id, adopted)
+			s.reg.runs[id] = liveRunHeader(adopted)
+			s.reg.catalog++
 			s.mu.Unlock()
 		}
 		return err

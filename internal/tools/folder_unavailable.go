@@ -13,9 +13,6 @@ import (
 // needsFolder reports whether a call works in the chat's folder. While that
 // folder is gone such a call is refused: a write would make the folder again.
 func needsFolder(execution ExecutionContext, family, action string, resource Resource) bool {
-	if family == "fs" && action == "read" && resource.Kind == "attachment" {
-		return false
-	}
 	var paths []string
 	switch {
 	case family == "exec" && execution.PermissionTier.Tier == seam.PermissionTierProject:

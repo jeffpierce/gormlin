@@ -56,14 +56,32 @@ func (s *Store) qualifyHoldSnapshots(rows []seam.DAGHoldSnapshot) error {
 	for i := range rows {
 		available[i] = workerWaiting(s, rows[i].OperationID, rows[i].ToolCallID)
 	}
-	for _, expected := range rows {
-		snap, err := s.indexedHold(expected.RunID, expected.HoldID)
-		if err != nil {
-			return err
+	err := s.readAll(func(all []*runRow) error {
+		for _, expected := range rows {
+			matches := 0
+			for _, row := range all {
+				if row.RunID != expected.RunID {
+					continue
+				}
+				run, _, err := s.exactRun(row.RunID)
+				if err != nil {
+					return err
+				}
+				if hold := run.hold(expected.HoldID); hold != nil {
+					matches++
+					if !reflect.DeepEqual(s.holdSnapshot(run, hold), expected) {
+						return conflict("hold_changed", "The worker hold changed while availability was checked. Refresh it.")
+					}
+				}
+			}
+			if matches != 1 {
+				return conflict("hold_changed", "The worker hold changed while availability was checked. Refresh it.")
+			}
 		}
-		if !reflect.DeepEqual(snap, expected) {
-			return conflict("hold_changed", "The worker hold changed while availability was checked. Refresh it.")
-		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	for i := range rows {
 		row := &rows[i]
@@ -126,31 +144,61 @@ func sortHolds(rows []seam.DAGHoldSnapshot) {
 	}
 }
 
-func (s *Store) readHold(runID, id seam.OpaqueID) (seam.DAGHoldSnapshot, error) {
-	out, err := s.indexedHold(runID, id)
-	if err != nil {
-		return out, err
+// readHold returns one hold by id from whichever run owns it.
+func (s *Store) readHold(id seam.OpaqueID) (seam.DAGHoldSnapshot, error) {
+	var out seam.DAGHoldSnapshot
+	found := false
+	err := s.readAll(func(all []*runRow) error {
+		for _, r := range all {
+			if r.hasHold(id) {
+				snap, err := s.indexedHold(r.RunID, id)
+				if err != nil {
+					return err
+				}
+				out, found = snap, true
+			}
+		}
+		return nil
+	})
+	if err == nil && !found {
+		err = invalid("hold_missing", "The worker hold is unavailable.")
 	}
-	rows := []seam.DAGHoldSnapshot{out}
-	err = s.qualifyHoldSnapshots(rows)
-	return rows[0], err
+	if err == nil {
+		rows := []seam.DAGHoldSnapshot{out}
+		if err = s.qualifyHoldSnapshots(rows); err == nil {
+			out = rows[0]
+		}
+	}
+	return out, err
 }
 
 func (s *Store) ReadWorkerHold(_ context.Context, id seam.DAGWorkerIdentity, holdID seam.OpaqueID) (seam.DAGHoldSnapshot, error) {
 	if !validHoldID(holdID) || id.OperationID == "" || id.ToolCallID == "" {
 		return seam.DAGHoldSnapshot{}, invalid("hold_identity", "The worker hold identity is incomplete.")
 	}
-	if id.Origin.Work == nil || id.Origin.Work.Producer.ResourceID == "" {
-		return seam.DAGHoldSnapshot{}, invalid("hold_worker_identity", "The worker hold does not belong to this exact worker.")
-	}
-	run, _, err := s.exactRun(id.Origin.Work.Producer.ResourceID)
-	if err != nil {
+	matched := false
+	if err := s.readAll(func(all []*runRow) error {
+		for _, r := range all {
+			if r.hasHold(holdID) {
+				run, _, err := s.exactRun(r.RunID)
+				if err != nil {
+					return err
+				}
+				h := run.hold(holdID)
+				if matched || h == nil || !holdActorMatches(run, h, id) {
+					return invalid("hold_worker_identity", "The worker hold does not belong to this exact worker.")
+				}
+				matched = true
+			}
+		}
+		return nil
+	}); err != nil {
 		return seam.DAGHoldSnapshot{}, err
 	}
-	if h := run.hold(holdID); h == nil || !holdActorMatches(run, h, id) {
+	if !matched {
 		return seam.DAGHoldSnapshot{}, invalid("hold_worker_identity", "The worker hold does not belong to this exact worker.")
 	}
-	snap, err := s.readHold(run.RunID, holdID)
+	snap, err := s.readHold(holdID)
 	if err != nil {
 		return seam.DAGHoldSnapshot{}, err
 	}

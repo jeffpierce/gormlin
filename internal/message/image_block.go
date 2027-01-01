@@ -16,8 +16,8 @@ func (h *imageHydrator) block(b *seam.ContentBlock, assistant, inResult bool, to
 	// reference stays for the adapter's explicit text fallback.
 	attachment := inResult && !image && b.Size > 0 && mediaBlockType(b.Type)
 	if !image && !attachment {
-		if h.planning && !inResult && !assistant && isAttachmentDocument(*b) {
-			h.tally.userDocuments++
+		if h.planning && !inResult && b.Type == seam.ContentBlockDocument {
+			h.tally.documents++
 		}
 		return nil
 	}

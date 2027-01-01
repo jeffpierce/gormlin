@@ -111,11 +111,6 @@ func (s *Store) installEnvelopeAttemptLocked(home string, job Job, reservation *
 	if reservation != nil && (reservation.credit == nil || reservation.credit.root != root || reservation.attached || !reflect.DeepEqual(reservation.next, job)) {
 		return nil, ErrFinalizationChanged
 	}
-	if !homeArchived(home) || job.Kind == "command" {
-		if err := s.admitRecoveryLocked(job); err != nil {
-			return nil, err
-		}
-	}
 	if !retainRoot(root) {
 		return nil, ErrStoreClosed
 	}
@@ -140,7 +135,6 @@ func (s *Store) installEnvelopeAttemptLocked(home string, job Job, reservation *
 	if root.writesInFlight == nil {
 		root.writesInFlight = make(map[string]*envelopeWrite)
 	}
-	delete(s.rereads, job.ID) // a late read cannot settle a newer reservation
 	root.writesInFlight[job.ID] = entry
 	return entry, nil
 }

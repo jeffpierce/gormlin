@@ -61,7 +61,6 @@ func preparePinnedRunAttempt(ctx context.Context, jobs *jobfiles.Store, expected
 		return nil, err
 	}
 	next := job
-	next.RecoveryPending = recoveryPending(frozen)
 	next.Body, next.Title = body, frozen.Title
 	next.State = envelopeState(frozen)
 	next.Cause = runCause(frozen, next.State)

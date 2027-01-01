@@ -7,11 +7,26 @@ import (
 	"os"
 )
 
+// ListTrackedEnvelopes returns every job of a tracked kind (child), finished or
+// not, oldest first, without bodies. It is answered from the saved set exactly
+// as ListActiveEnvelopes is, so it does not read the jobs folder when the set's
+// file is current. It lists what List(kind) lists (the active folder, not the
+// archive). A kind that is not tracked is refused: the set does not hold its
+// finished jobs.
+func (s *Store) ListTrackedEnvelopes(kind string) ([]Job, error) {
+	if !trackedKind(kind) {
+		return nil, fmt.Errorf("jobs: kind %q is not tracked in the active set; use List", kind)
+	}
+	return s.listFromSet(kind, true)
+}
+
 // ListUnfinished returns every unfinished job of kind ("" for all kinds but the
 // DAG replay kind), oldest first, each whole (with its Body). It reads only
 // the unfinished envelopes from the active set and opens each by id, so
-// a caller that needs only the unfinished jobs never causes a history build.
-// A move or deletion can race the read. Other errors fail the recovery pass.
+// a caller that needs only the unfinished jobs (the boot settle, the command
+// recovery pass, the blocked-goal alerts) never causes the full build. A job
+// that left the active jobs since it was listed is left out; a file that
+// cannot be read is logged and left out, as the index build leaves it out.
 func (s *Store) ListUnfinished(kind string) ([]Job, error) {
 	envelopes, err := s.ListActiveEnvelopes(kind)
 	if err != nil {
@@ -23,9 +38,10 @@ func (s *Store) ListUnfinished(kind string) ([]Job, error) {
 		switch {
 		case IsMissing(err):
 		case err != nil:
-			return nil, fmt.Errorf("read unfinished %s job %s: %w", envelope.Kind, envelope.ID, err)
+			s.log.Error("job file unreadable", "module", "jobs", "file", EnvelopePath(envelope.Kind, envelope.ID, false), "error", err.Error(),
+				"effect", "job skipped; it will not appear in Jobs")
 		default:
-			if unfinished(job) || job.Kind == TrackedChildKind && job.State == StateInterrupted && envelope.RecoveryPending && job.UpdatedAt.Equal(envelope.UpdatedAt) {
+			if !isTerminalState(job.State) {
 				out = append(out, job)
 			}
 		}

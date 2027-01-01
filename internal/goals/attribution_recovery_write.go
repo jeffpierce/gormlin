@@ -45,7 +45,7 @@ func (s *Store) applyAttributionRepair(g *goal, repair seam.GoalUsageAttribution
 	if link == nil || link.GoalRevision != c.GoalRevision || link.ParentOperationID != c.ParentOperationID {
 		return repair, false, false, fmt.Errorf("goals: child attribution candidate changed from its recorded link")
 	}
-	if g.body.PrincipalID != c.PrincipalID || g.body.StandingAgentID != c.StandingAgentID {
+	if g.body.StandingAgentID != c.StandingAgentID {
 		return repair, false, false, fmt.Errorf("goals: child attribution candidate scope changed")
 	}
 	productive = false
@@ -58,9 +58,8 @@ func (s *Store) applyAttributionRepair(g *goal, repair seam.GoalUsageAttribution
 		}
 		productive = qualifyPriorAttribution(g, repair)
 	}
-	// Absence (including archive retention) cannot disprove a saved link.
 	if repair.Disposition == "incomplete" {
-		return repair, false, false, nil
+		productive = qualifyUnprovenAttribution(g, repair)
 	}
 	if repair.Disposition == "attributed" {
 		conflict, changed, repairErr := s.repairGoalUsageMembership(g, repair)
@@ -79,7 +78,6 @@ func (s *Store) applyAttributionRepair(g *goal, repair seam.GoalUsageAttribution
 			known = known || u.AttemptID == repair.AttemptID
 		}
 		if !known {
-			productive = true
 			g.body.Unallocated = append(g.body.Unallocated, unallocatedRecord{AttemptID: repair.AttemptID, Reason: repair.Cause, ObservedAt: repair.ObservedAt.UTC()})
 		}
 	}
@@ -111,7 +109,7 @@ func hasRepairObservation(g *goal, repair seam.GoalUsageAttributionRepair) bool 
 // the operation or the attempt, and whether it changed the goal.
 func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttributionRepair) (conflict, changed bool, err error) {
 	c, source := repair.Candidate, repair.Source
-	if source.PrincipalID != g.body.PrincipalID || source.WorkOriginID != c.WorkOriginID || source.ParentOperationID != c.ParentOperationID ||
+	if source.WorkOriginID != c.WorkOriginID || source.ParentOperationID != c.ParentOperationID ||
 		source.ProducerStandingAgentID == "" || source.ConversationID == "" || source.Target.ConversationID != source.ConversationID || source.Target.StandingAgentID == "" ||
 		source.OriginKind != "child" {
 		return false, false, fmt.Errorf("goals: canonical child source differs from goal link and parent snapshot")
@@ -126,7 +124,7 @@ func (s *Store) repairGoalUsageMembership(g *goal, repair seam.GoalUsageAttribut
 	if err != nil {
 		return false, false, err
 	}
-	if !found || parent.GoalID != c.GoalID || parent.GoalRevision != c.GoalRevision || parent.PrincipalID != c.PrincipalID || parent.StandingAgentID != c.StandingAgentID {
+	if !found {
 		return false, false, fmt.Errorf("goals: the parent operation's goal snapshot is unavailable for child attribution")
 	}
 	if repair.AttemptID == "" {

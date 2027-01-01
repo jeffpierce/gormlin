@@ -78,14 +78,13 @@ You can attach files three ways:
 
 - Click the paperclip button ("Attach file").
 - Drag files onto the chat. The overlay says "Drop files to attach them to this conversation".
-- Paste files or a screenshot into the message box. Plain text still pastes as text.
+- Paste an image from the clipboard into the message box. (Only images paste as attachments; pasted text is just text.)
 
-You can attach any file type. What the model receives depends on the file and the selected service:
+What Gormlin accepts is decided by the file's contents, not its name:
 
 - Images: PNG, JPEG, GIF and WebP. Anything else an image viewer opens (BMP, TIFF, ICO, AVIF, HEIC) is re-encoded into one of those. An image over 2000 pixels a side or 5 MB is scaled down to 2000 pixels on the long side at most, because Anthropic refuses larger ones in a chat with many pictures; an image is refused only when it cannot be opened, or is over 512 megapixels.
-- Gormlin sends readable UTF-8 text and source code as text. That includes CSV, TSV and IIF files: when they fit, all rows go into the message, avoiding [OpenAI’s 1,000-row spreadsheet preview](https://developers.openai.com/api/docs/guides/file-inputs#how-spreadsheet-augmentation-works). Gormlin sends other files directly when the route supports them, for example PDFs, Word documents and Excel workbooks on OpenAI Responses, or audio and video on Gemini.
-- For a **ZIP**, Gormlin sends a list of entries and a preview of the text inside them, including nested files. The preview tells you what was left out. Gormlin does not extract the archive onto disk.
-- If a file cannot go directly to the model because of its format or the request size, Gormlin keeps the original on this machine and tells the model how to read it. An agent with `fs.read` can request the bytes in chunks. Those chunks become part of the conversation sent to the service. Without tools, the model can only use what was included in the message.
+- PDF files.
+- UTF-8 text files. The extension only labels the type (for example `.md`, `.json`, `.csv`, `.go`); any text file without a known extension is stored as plain text. A file with binary content is refused with a message naming what it looked like.
 
 Limits for one message: at most 8 files, 128 MiB per file, and 256 MiB in total. A photo of any size or shape your phone makes (including 200-megapixel shots and HEIC) is attached: Gormlin scales it down to 2000 px on the long side and keeps it upright. The check is all or nothing: if any file is too large, empty, or would push you past the limits, nothing is attached and the message names the files at fault.
 
@@ -93,7 +92,7 @@ Each attached file shows as a chip under the box with a state: "Uploading N%", "
 
 If the selected model does not take images, the note under the box says so ("... does not accept images, so Gormlin won't send this image to it") and the attach button's label says the same. If Gormlin does not know, the note says it does not know and you will be told at send time. Pick a model marked "Accepts images" if you need the picture read.
 
-If attachments are unavailable (no host connected, or no conversation open), the attach button reads "File attachments unavailable" and pasting a file tells you why.
+If attachments are unavailable (no host connected, or no conversation open), the attach button reads "File attachments unavailable" and pasting an image tells you why.
 
 ## Slash commands
 

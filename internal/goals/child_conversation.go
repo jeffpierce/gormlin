@@ -26,7 +26,7 @@ func addGoalID(ids []seam.OpaqueID, id seam.OpaqueID) []seam.OpaqueID {
 }
 
 // ChildConversationGoals names the goals whose children ran in the
-// conversation. Check the working set and exact terminal links only.
+// conversation. It reads the attribution index only, never the goal files.
 func (s *Store) ChildConversationGoals(conversation seam.OpaqueID) ([]seam.OpaqueID, error) {
 	owners, err := s.childConversationOwners(conversation)
 	var ids []seam.OpaqueID
@@ -40,9 +40,6 @@ type childConversationOwner struct{ goal, origin seam.OpaqueID }
 
 func (s *Store) childConversationOwners(conversation seam.OpaqueID) ([]childConversationOwner, error) {
 	if err := s.indexWorking(context.Background()); err != nil {
-		return nil, err
-	}
-	if err := s.indexLinks(context.Background(), "child", conversation); err != nil {
 		return nil, err
 	}
 	s.attr.mu.Lock()
@@ -98,16 +95,11 @@ func (s *Store) captureChildConversation(request seam.GoalExecutionCapture) (sea
 		return notCounted("child_goal_not_active", "goal_state", state)
 	}
 	idx := -1
-	// An assignment verified while paused is indexed, not written to the
-	// paused goal. Recheck its exact child link after resume.
-	s.attr.mu.Lock()
-	owners := s.attr.conv[request.ConversationID]
 	for i, c := range g.body.Children {
-		if slices.Contains(c.ConversationIDs, request.ConversationID) || slices.Contains(owners, childConversationOwner{g.id(), c.WorkOriginID}) {
+		if slices.Contains(c.ConversationIDs, request.ConversationID) {
 			idx = i // the newest child that ran here decides
 		}
 	}
-	s.attr.mu.Unlock()
 	if idx < 0 {
 		return notCounted("child_conversation_unattributable")
 	}

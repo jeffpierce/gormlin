@@ -15,9 +15,6 @@ import (
 // is false when the job file no longer exists.
 type ChildJobReader func(context.Context, seam.JobTarget) (seam.JobRecord, bool, error)
 
-// SetChildJobRetry connects explicit resume to the owner's coalesced wake signal.
-func (r *Runtime) SetChildJobRetry(retry func()) { r.retryChildJobs = retry }
-
 func (r *Runtime) LinkGoalChildJobToParentOperation(ctx context.Context, parent seam.OpaqueID, job seam.JobTarget) (seam.GoalExecutionSnapshot, bool, error) {
 	return r.store.LinkGoalChildJobToParentOperation(ctx, parent, job)
 }
@@ -30,7 +27,7 @@ func (r *Runtime) ObserveChildJobTerminal(ctx, lifetime context.Context, store c
 	if r == nil || r.store == nil || job.State != seam.JobTerminal {
 		return fmt.Errorf("goal child job observation lacks a terminal job")
 	}
-	return r.recordChildJob(ctx, lifetime, store, job.JobTarget, childJobState(job.Outcome), job.UpdatedAt, selectCurrent, true)
+	return r.recordChildJob(ctx, lifetime, store, job.JobTarget, childJobState(job.Outcome), job.UpdatedAt, selectCurrent)
 }
 
 // ReconcileChildJobs resolves goal-linked command jobs that ended while no
@@ -73,7 +70,7 @@ func (r *Runtime) reconcileTargets(ctx, lifetime context.Context, store commandB
 		default:
 			state, at = childJobState(job.Outcome), job.UpdatedAt
 		}
-		if recordErr := r.recordChildJob(ctx, lifetime, store, target, state, at, selectCurrent, false); recordErr != nil {
+		if recordErr := r.recordChildJob(ctx, lifetime, store, target, state, at, selectCurrent); recordErr != nil {
 			failures = errors.Join(failures, recordErr)
 			continue
 		}
@@ -84,7 +81,7 @@ func (r *Runtime) reconcileTargets(ctx, lifetime context.Context, store commandB
 	return errors.Join(failures, r.recoverChildJobWakes(ctx, lifetime, store, selectCurrent))
 }
 
-func (r *Runtime) recordChildJob(ctx, lifetime context.Context, store commandBoundaryStore, target seam.JobTarget, state string, at time.Time, selectCurrent GoalContinuationSelection, live bool) error {
+func (r *Runtime) recordChildJob(ctx, lifetime context.Context, store commandBoundaryStore, target seam.JobTarget, state string, at time.Time, selectCurrent GoalContinuationSelection) error {
 	finish, coalesced, err := r.store.TryBeginChildJobObservation(ctx, target, state)
 	if err != nil {
 		return err
@@ -104,11 +101,7 @@ func (r *Runtime) recordChildJob(ctx, lifetime context.Context, store commandBou
 	if err != nil || !found || !outcome.Recorded {
 		return err
 	}
-	// Recovering a command outcome isn't new usage. Do not refresh an
-	// ended parent's saved completion snapshot as a side effect of boot.
-	if live {
-		notifyGoal = outcome.GoalID
-	}
+	notifyGoal = outcome.GoalID
 	if !outcome.Continue {
 		return nil
 	}
@@ -130,7 +123,7 @@ func (r *Runtime) wakeForChildJob(ctx, lifetime context.Context, store commandBo
 	if store == nil || selectCurrent == nil {
 		return fmt.Errorf("goal child job wake lacks the conversation store or current selection")
 	}
-	page, err := r.ReadBoundaryGoal(ctx, seam.GoalReadQuery{GoalID: outcome.GoalID, PrincipalID: outcome.PrincipalID, Limit: 1})
+	page, err := r.ReadGoal(ctx, seam.GoalReadQuery{GoalID: outcome.GoalID, PrincipalID: outcome.PrincipalID, Limit: 1})
 	if err != nil {
 		return err
 	}

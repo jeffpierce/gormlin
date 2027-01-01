@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-
 	"github.com/jeffpierce/gormlin/internal/jobfiles"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -34,16 +33,11 @@ func (s *Store) settleChildJobContext(ctx context.Context, origin seam.OpaqueID,
 		job.Cause = cause
 	}
 	job.State = state
-	job.RecoveryPending, err = LegacyRecoveryPending(job)
-	if err != nil {
-		childLog(s).Error("conversation.child.job_settle_failed", "module", "conversation", "job_id", origin, "state", state, "cause", err.Error())
-		return err
-	}
 	if err := jobs.WriteDeferred(job, &notify); err != nil {
 		childLog(s).Error("conversation.child.job_settle_failed", "module", "conversation", "job_id", origin, "state", state, "cause", err.Error())
 		return err
 	}
-	childLog(s).Info("conversation.child.job_settled", "module", "conversation", "job_id", origin, "state", state, "recovery_pending", job.RecoveryPending)
+	childLog(s).Info("conversation.child.job_settled", "module", "conversation", "job_id", origin, "state", state)
 	return nil
 }
 

@@ -65,7 +65,7 @@ func (s *Store) StopChildForOperator(ctx context.Context, principal, originID se
 }
 
 func (a childStopAssignment) finishedBeforeRestart() bool {
-	return a.boot && (childJobStateFinished(a.state) || a.interrupted)
+	return a.boot && childJobStateFinished(a.state)
 }
 
 func (s *Store) finishedChildStop(origin seam.OpaqueID, a childStopAssignment) seam.WorkerRosterStopReply {

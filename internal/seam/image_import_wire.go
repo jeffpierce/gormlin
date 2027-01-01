@@ -33,7 +33,7 @@ const (
 )
 
 // ImageImportAttachment is the stored object an import produced: an image block, or
-// a document block for any other file.
+// a document block for a text file or PDF.
 type ImageImportAttachment struct {
 	Type      ImageImportAttachmentKind `json:"type"`
 	URI       string                    `json:"uri"`

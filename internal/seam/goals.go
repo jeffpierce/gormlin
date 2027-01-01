@@ -230,7 +230,6 @@ type GoalReadProjection string
 const (
 	GoalReadCurrent GoalReadProjection = "current"
 	GoalReadDetail  GoalReadProjection = "detail"
-	GoalReadSummary GoalReadProjection = "summary" // Chat indicators: current state without the Jobs list.
 )
 
 type GoalReadQuery struct {

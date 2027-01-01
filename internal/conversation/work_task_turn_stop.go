@@ -39,6 +39,10 @@ func (s *Store) TaskStopped(ctx context.Context, conversation seam.OpaqueID) boo
 	if err != nil {
 		return false
 	}
+	st, err := s.children()
+	if err != nil {
+		return false
+	}
 	return slices.ContainsFunc(admissions, func(a seam.ChildAdmission) bool {
 		if a.Producer.Kind != seam.DAGRunWorkProducerKind {
 			return false
@@ -46,12 +50,7 @@ func (s *Store) TaskStopped(ctx context.Context, conversation seam.OpaqueID) boo
 		work.mu.Lock()
 		stopped := work.stops[a.WorkOriginID].receipt.CreatedAt
 		work.mu.Unlock()
-		rows, err := s.childResultsOf(a.WorkOriginID)
-		if err != nil {
-			childLog(s).Warn("conversation.child.task_stop_read_failed", "module", "conversation", "child_origin_id", a.WorkOriginID, "cause", err.Error())
-			return true
-		}
-		for _, r := range rows {
+		for _, r := range st.originResults(a.WorkOriginID) {
 			if r.Outcome == seam.OutcomeCancelled && r.Source.Kind != childSourceConversation {
 				stopped = r.SourceObservedAt
 			}

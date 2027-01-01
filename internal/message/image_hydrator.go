@@ -24,7 +24,6 @@ type imageHydrator struct {
 	basis           string // why images are not sent to the model (outcome.ImageBasis*)
 	limit           imageLimit
 	planning        bool
-	docsPrepared    bool         // detachedDocuments already copied the working turn slices
 	native          bool         // one native tool reply, not a whole request
 	keepFrom        int          // first replayed (not newest-message) image ordinal that is sent
 	omitLarge       map[int]bool // replayed ordinals left out for their pixel size (image_size.go)
@@ -79,8 +78,7 @@ func (h *imageHydrator) request(req seam.DispatchRequest) (seam.DispatchRequest,
 }
 
 func (h *imageHydrator) working(sequence *seam.WorkingTurnSequence, newest int) (*seam.WorkingTurnSequence, error) {
-	// Do not JSON round-trip materialized files. visit detaches each content below.
-	if !h.planning && !h.docsPrepared {
+	if !h.planning {
 		sequence = cloneWorkingTurns(sequence)
 	}
 	for i := range sequence.Turns {

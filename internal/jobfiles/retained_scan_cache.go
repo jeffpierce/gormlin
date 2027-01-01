@@ -100,9 +100,9 @@ func (root *rootAuthority) initScanMapsLocked() {
 	}
 }
 
-// forgetScannedLocked drops what scans kept for id in every folder of its kind that can hold it (kindHomes).
+// forgetScannedLocked drops what scans kept for id in every folder of its kind that can hold it (idHomes).
 func (s *Store) forgetScannedLocked(id, kind string) {
-	for _, home := range s.kindHomes(kind) {
+	for _, home := range s.idHomes(kind, id) {
 		s.dropScannedLocked(scanKey(home, id))
 	}
 }

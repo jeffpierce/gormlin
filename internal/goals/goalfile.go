@@ -205,7 +205,6 @@ func (g *goal) encode() (jobfiles.Job, error) {
 	}
 	job := g.job
 	job.Kind, job.Title, job.State, job.Body = KindGoal, goalTitle(g.body.Spec.Objective), jobState(g.body.State), raw
-	job.RecoveryPending = g.pendingWork()&(oweCancellation|oweCommand) != 0
 	job.Cause = ""
 	if g.body.Blocker != nil {
 		job.Cause = g.body.Blocker.Kind

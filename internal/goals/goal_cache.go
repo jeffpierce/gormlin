@@ -103,6 +103,8 @@ func (s *Store) observeGoalChanges() {
 		a := &s.attr
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		a.built = false
+		a.dirty = true
 		for key, r := range a.loading {
 			if id == "" || string(key) == id {
 				r.stale = true
