@@ -91,8 +91,6 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 	source, err := r.childAttributionReader.ReadGoalChildAttributionSource(ctx, candidate.ParentOperationID, candidate.WorkOriginID)
 	if err != nil {
 		r.tally.add(func(c *AttributionRecoveryCounts) { c.Incomplete++ })
-		_, recordErr := r.store.RecordGoalUsageAttributionRepair(ctx, seam.GoalUsageAttributionRepair{Candidate: candidate,
-			Disposition: "incomplete", Cause: "canonical child execution evidence is unavailable", ObservedAt: time.Now().UTC()})
 		reason := "child_execution_evidence_unavailable"
 		var typed seam.TypedError
 		if errors.As(err, &typed) && typed.UnderlyingCause.Type != "" {
@@ -100,7 +98,10 @@ func (r *Runtime) reconcileChildAttribution(ctx context.Context, candidate seam.
 			err = fmt.Errorf("child %s of parent operation %s: %w (reason %s)", candidate.WorkOriginID, candidate.ParentOperationID, err, typed.UnderlyingCause.Type)
 		}
 		r.tally.notAttributable(reason)
-		return false, errors.Join(err, recordErr)
+		// Nothing is written. A record that cannot be read is not evidence against the attribution
+		// already recorded: an archived child reads this way at every start, and recording it opened and
+		// saved the goal for each one and marked that child's requests unallocated.
+		return false, err
 	}
 	// Reconcile earlier recovery claims against the exact invocation even if
 	// this invocation has no usage rows; the old claim may name a later turn.
