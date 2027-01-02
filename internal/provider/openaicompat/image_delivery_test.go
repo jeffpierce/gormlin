@@ -48,8 +48,9 @@ func TestCompatToolImageReachesHostAfterToolMessage(t *testing.T) {
 			shapes[i] += ":parts"
 		}
 	}
-	if strings.Join(shapes, " ") != "user assistant tool user:parts user" || !strings.Contains(string(messages[3].Content), `"image_url":{"url":"data:image/png;base64,cG5nIQ=="}`) {
-		t.Fatalf("messages = %v\n%s", shapes, raw)
+	// An ordinary turn without a definition now leads with the operating prompt.
+	if strings.Join(shapes, " ") != "system user assistant tool user:parts user" || !strings.Contains(string(messages[4].Content), `"image_url":{"url":"data:image/png;base64,cG5nIQ=="}`) {
+		t.Fatalf("messages = %v", shapes)
 	}
 	mustContain(t, logs.String(), "chat completions tool-result images sent", "delivery=user_image_parts", "image_count=1",
 		"module=provider.openaicompat", "tool_call_ids=[call_read]")

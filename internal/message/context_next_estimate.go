@@ -169,7 +169,7 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 		"conversation_id", conversation.ConversationID, "conversation_head_id", conversation.HeadID, "generation", conversation.Generation,
 		"config_revision", revision.String(), "execution_mode", mode, "checkpoint_id", out.CheckpointID, "checkpoint_skip_cause", checkpointCause,
 		"body_tokens", body, "tool_tokens", tools, "history_entries", out.HistoryEntries, "canonical_entries", len(canonical.Entries),
-		"summary_bytes", len(projected.ContextSummary), "instructions_bytes", instructionBytes(definition),
+		"summary_bytes", len(projected.ContextSummary), "instructions_bytes", len(provider.RequestStandingInstructions(projected)),
 		"keyframe_bytes", len(projected.Keyframe), "skills_index_bytes", len(projected.SkillsIndex),
 		"producer_kind", producer, "initially_loaded", initiallyLoaded)
 	return out, nil
@@ -183,11 +183,4 @@ func estimateProducerKind(canonical seam.Transcript) string {
 		return canonical.Entries[n-1].Provenance.ProducerKind
 	}
 	return ""
-}
-
-func instructionBytes(definition *seam.StandingAgentDefinition) int {
-	if definition == nil {
-		return 0
-	}
-	return len(provider.ComposeStandingAgentInstructions(definition.EffectiveInstructions()))
 }

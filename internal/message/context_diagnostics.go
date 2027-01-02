@@ -63,10 +63,7 @@ func preparedContextDigest(req seam.DispatchRequest) (int, string) {
 	for _, entry := range req.History.Entries {
 		entries = append(entries, providerContextEntry{Input: entry.Input, Response: entry.Response, WorkingTurns: entry.WorkingTurns})
 	}
-	var standingInstructions string
-	if req.AgentDefinition != nil {
-		standingInstructions = provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())
-	}
+	standingInstructions := provider.RequestStandingInstructions(req)
 	var currentInput seam.Content
 	var currentWorkingTurns *seam.WorkingTurnSequence
 	if req.WorkingTurns == nil {
