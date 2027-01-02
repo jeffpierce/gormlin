@@ -69,10 +69,6 @@ func (m *Manager) Wrap(ctx context.Context, req Request) (Launch, error) {
 			"agent", req.Sandbox.Agent, "egress", req.Egress, "cause", err.Error(), "effect", "command not run")
 		return Launch{}, fmt.Errorf("container sandbox: agent %q is refused: %w; change its egress row or its sandbox row in Admin", req.Sandbox.Agent, err)
 	}
-	det := m.Current()
-	if !det.Available {
-		return Launch{}, fmt.Errorf("container sandbox: no container runtime (%s); the command was not run", det.Cause)
-	}
 	if len(req.Argv) == 0 {
 		return Launch{}, errors.New("container sandbox: empty command")
 	}
@@ -80,14 +76,22 @@ func (m *Manager) Wrap(ctx context.Context, req Request) (Launch, error) {
 	if err != nil {
 		return Launch{}, err
 	}
+	// Probe fresh for every launch: a runtime installed, removed, or with its
+	// engine stopped since boot must decide this launch, not the cached view.
+	det := m.Refresh(ctx)
+	if !det.Available {
+		return Launch{}, fmt.Errorf("container sandbox: no container runtime (%s); the command was not run", det.Cause)
+	}
 	if _, err := runTool(ctx, det.Path, "image", "inspect", req.Sandbox.Image); err != nil {
-		return Launch{}, fmt.Errorf("container sandbox: image %q is not available locally, pull it first (%w)", req.Sandbox.Image, err)
+		return Launch{}, fmt.Errorf("container sandbox: image %q could not be inspected (%w); if it is not present locally, pull it first", req.Sandbox.Image, err)
 	}
 	name, err := containerName()
 	if err != nil {
 		return Launch{}, err
 	}
-	args := []string{"run", "--rm", "--name", name, "--network", network,
+	// --pull=never keeps a local-only image local: run must not reach a
+	// registry when the image vanishes between inspect and run.
+	args := []string{"run", "--pull=never", "--rm", "--name", name, "--network", network,
 		"-v", req.Workspace + ":/workspace", "-w", workdir}
 	if req.Interactive {
 		args = append(args, "-i")
