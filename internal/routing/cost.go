@@ -53,6 +53,7 @@ type CandidateCost struct {
 	// the price comparison ("" when it is still in it).
 	WindowChecked               bool
 	WindowTokens, UsableTokens  int64
+	GuideAdjustTokens           int64 // window check only, never part of CostUSD
 	WindowSource, WindowUnknown string
 	Dropped                     string
 }
@@ -60,6 +61,9 @@ type CandidateCost struct {
 // CostInputs are the facts every candidate's cost is computed from, each
 // from one authority (internal/routecost).
 type CostInputs struct {
+	// The conversation request behind PrefixTokens. Used only for projecting
+	// the guide at a candidate's window, never to change the quoted input.
+	PrefixRequest *PrefixRequest `json:"-"`
 	// PrefixTokens is the conversation's last request's whole input (cache
 	// reads and writes included); NewInputTokens what joins it uncached (that
 	// request's reply); ExpectedOutput the output expected for this request.
