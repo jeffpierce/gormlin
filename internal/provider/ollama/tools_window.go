@@ -8,19 +8,8 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// hostToolsFit is the rule for whether Gormlin's tool catalog travels with a
-// request: its estimate (seam.EstimateToolDefinitionTokens) may take at most
-// a quarter of the window. Context preparation keeps half of a small window
-// as the reply reserve, so a quarter of the window is half of the usable
-// budget, and the other half stays for the conversation. Gormlin's catalog is
-// far larger than Ollama's 4,096-token default window: sending it there gets
-// every turn rejected as too long, and compacting cannot shrink the tools.
-func hostToolsFit(toolTokens, windowTokens int64) bool {
-	return toolTokens <= 0 || windowTokens <= 0 || toolTokens <= windowTokens/4
-}
-
 // requiredToolWindow is the smallest window, in whole KiB of tokens, that
-// hostToolsFit accepts for toolTokens.
+// HostToolsFit accepts for toolTokens.
 func requiredToolWindow(toolTokens int64) int64 {
 	return (toolTokens*4 + 1023) / 1024 * 1024
 }
@@ -30,7 +19,7 @@ var _ seam.HostToolWindowPolicy = (*Adapter)(nil)
 // HostToolsFit lets context preparation predict the same decision, so it
 // never budgets (or compacts for) tools this adapter will not send.
 func (a *Adapter) HostToolsFit(toolTokens, windowTokens int64) bool {
-	return hostToolsFit(toolTokens, windowTokens)
+	return provider.OllamaToolWindowPolicy{}.HostToolsFit(toolTokens, windowTokens)
 }
 
 // decideToolWindow uses the exact runner observation when available, otherwise
@@ -47,7 +36,7 @@ func (a *Adapter) decideToolWindow(log *slog.Logger, req seam.DispatchRequest, p
 	if tools.windowTokens <= 0 && req.ContextBudget != nil {
 		tools.windowTokens, tools.windowSource = req.ContextBudget.WindowTokens, "preparation_budget"
 	}
-	if hostToolsFit(tools.catalogTokens, tools.windowTokens) {
+	if a.HostToolsFit(tools.catalogTokens, tools.windowTokens) {
 		return nil
 	}
 	tools.withheld, tools.requiredWindow = true, requiredToolWindow(tools.catalogTokens)

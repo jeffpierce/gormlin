@@ -7,7 +7,7 @@ import (
 )
 
 // standingGuideWindowShare is the share of the window the standing text may
-// take: the quarter hostToolsFit (ollama/tools_window.go) already spends on
+// take: the quarter OllamaToolWindowPolicy (tool_window.go) already spends on
 // the tool catalog, so a small window keeps the rest for the conversation.
 const standingGuideWindowShare = 4
 

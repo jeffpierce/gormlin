@@ -34,7 +34,7 @@ const (
 	guideWindowNormal  = 32768
 
 	// guideWindowShare is the share of the window the standing block may take:
-	// the same quarter hostToolsFit spends on the catalog, leaving the rest for
+	// the same quarter HostToolsFit spends on the catalog, leaving the rest for
 	// the conversation and the turn's input.
 	guideWindowShare = 4
 )
@@ -100,6 +100,23 @@ func TestGuideFitsSmallOllamaWindow(t *testing.T) {
 					tokens, window, window/guideWindowShare)
 			}
 		})
+	}
+}
+
+// The Chat meter has only the selected route identity, not an adapter. Check
+// the lookup against every route this adapter accepts, including the boundary.
+func TestToolWindowPolicyMatchesOllamaAdapter(t *testing.T) {
+	for _, route := range []seam.OpaqueID{localRoute, cloudRoute, relayRoute} {
+		policy := provider.HostToolWindowPolicyForRoute(route, seam.ExecutionModeOrdinary)
+		if policy == nil {
+			t.Fatalf("no tool policy for %s", route)
+		}
+		adapter := &Adapter{}
+		for window, fits := range map[int64]bool{0: true, 8192: false, 57087: false, 57088: true, 65536: true} {
+			if policy.HostToolsFit(14272, window) != fits || adapter.HostToolsFit(14272, window) != fits {
+				t.Fatalf("%s: estimate and adapter must both report fits=%v at window %d", route, fits, window)
+			}
+		}
 	}
 }
 

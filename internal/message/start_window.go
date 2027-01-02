@@ -10,13 +10,11 @@ import (
 
 var _ seam.SourceModelStartWindowReader = (*Authority)(nil)
 
-// startSize is the size of the start conversation's next request for one
-// execution mode, or why it could not be counted. request is the projected
-// request that was counted: the one part of it that depends on the listed
-// model is the built-in guide, which shrinks on a small window, so at()
-// resizes it for another window without reading the transcript again.
+// startSize caches the projected body (tokens) and advertised catalog for
+// one execution mode, not the first route's decision to send the catalog.
 type startSize struct {
 	tokens  int64
+	catalog int64
 	cause   string
 	request seam.DispatchRequest
 }
@@ -27,9 +25,8 @@ type startSize struct {
 // conversation's next request as EstimateNextRequest counts it (the number the
 // context meter shows). The transcript is read once per execution mode: the
 // base prompt, tool definitions and history of that conversation do not depend
-// on which listed model would answer. The built-in guide does (a small window
-// carries a shorter form), so each model's size is that count with the guide
-// form its own window selects. A size or window that cannot be resolved leaves
+// on which listed model would answer. Each route selects its own guide form
+// and tool delivery policy. A size or window that cannot be resolved leaves
 // the model Unknown, and unknown is never too small.
 func (a *Authority) StartWindows(ctx context.Context, routes []seam.RouteModelIntent) []seam.SourceModelStartWindow {
 	log := a.logWith("", "")
@@ -68,7 +65,9 @@ func (a *Authority) StartWindows(ctx context.Context, routes []seam.RouteModelIn
 			size = a.startSize(ctx, main.ConversationID, route, window.Tokens)
 			sizes[route.ExecutionMode] = size
 		}
-		startTokens, guideAdjust := size.at(window.Tokens)
+		body, guideAdjust := size.at(window.Tokens)
+		tools := estimatedToolTokens(route.RouteTypeID, route.ExecutionMode, size.catalog, window.Tokens)
+		startTokens := body + tools
 		row := seam.SourceModelStartWindow{VendorModelID: route.VendorModelID, StartTokens: startTokens, Unknown: size.cause}
 		if size.cause == "" {
 			w := a.routeWindow(ctx, revision, general, in, route, startTokens)
@@ -83,7 +82,7 @@ func (a *Authority) StartWindows(ctx context.Context, routes []seam.RouteModelIn
 		default:
 			fits++
 		}
-		logStartWindow(log, main.ConversationID, revision, row, size.tokens, guideAdjust)
+		logStartWindow(log, main.ConversationID, revision, row, route.RouteTypeID, &size, guideAdjust, tools)
 		out = append(out, row)
 	}
 	log.Info("message: start windows", "decision_point", "first_run_start_window", "conversation_id", main.ConversationID,
@@ -95,10 +94,10 @@ func (a *Authority) StartWindows(ctx context.Context, routes []seam.RouteModelIn
 // window (0: the estimate resolves it).
 func (a *Authority) startSize(ctx context.Context, conversationID seam.OpaqueID, route seam.RouteModelIntent, window int64) startSize {
 	target := route
-	var counted seam.DispatchRequest
-	estimate, err := a.estimateNext(ctx, seam.ContextWindowTarget{ConversationID: conversationID, RouteModel: &target, WindowTokens: window}, &counted)
+	var counted startSize
+	_, err := a.estimateNext(ctx, seam.ContextWindowTarget{ConversationID: conversationID, RouteModel: &target, WindowTokens: window}, &counted)
 	if err == nil {
-		return startSize{tokens: estimate.InputTokens, request: counted}
+		return counted
 	}
 	var unavailable seam.ContextRequestEstimateUnavailableError
 	switch {
@@ -112,10 +111,13 @@ func (a *Authority) startSize(ctx context.Context, conversationID seam.OpaqueID,
 	return startSize{cause: "estimate_unavailable"}
 }
 
-func logStartWindow(log *slog.Logger, conversationID seam.OpaqueID, revision seam.ConfigRevision, row seam.SourceModelStartWindow, countedTokens, guideAdjust int64) {
+func logStartWindow(log *slog.Logger, conversationID seam.OpaqueID, revision seam.ConfigRevision,
+	row seam.SourceModelStartWindow, routeType seam.OpaqueID, size *startSize, guideAdjust, tools int64) {
 	log.Debug("message: start window", "decision_point", "first_run_start_window", "conversation_id", conversationID,
 		"config_revision", revision.String(), "vendor_model_id", row.VendorModelID, "window_tokens", row.WindowTokens,
 		"usable_tokens", row.UsableTokens, "start_tokens", row.StartTokens, "window_source", row.WindowSource,
 		"forces_compaction", row.ForcesCompaction, "unknown", row.Unknown,
-		"counted_tokens", countedTokens, "guide_adjust_tokens", guideAdjust)
+		"counted_tokens", size.tokens+tools, "guide_adjust_tokens", guideAdjust,
+		"route_type_id", routeType, "host_tool_catalog_tokens", size.catalog, "tool_tokens", tools,
+		"host_tools_predicted_withheld", tools < size.catalog)
 }
