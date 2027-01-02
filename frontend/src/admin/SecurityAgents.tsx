@@ -23,38 +23,87 @@ const egressText: Record<EgressMode, string> = {
 const hostsOf = (text: string): readonly string[] => text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
 const SANDBOX_AGENT_WILDCARD = '*';
 
+/** The saved settings' answer for one agent when it was chosen. A save replaces only that agent's own row, so the pick, not the latest props, is what the replacement is checked against. */
+interface SandboxPick {
+  readonly agent: string;
+  /** The agent's own row when chosen, or null when it had none. */
+  readonly own: AgentSandbox | null;
+  /** The '*' row that applied to this agent when chosen; null for '*' itself and for no wildcard. */
+  readonly inherited: AgentSandbox | null;
+}
+
+interface BoxDraft {
+  readonly agent: string;
+  readonly mode: SandboxMode;
+  readonly image: string;
+  /** What the saved settings said at selection; null while no agent is chosen. */
+  readonly pick: SandboxPick | null;
+}
+
+const EMPTY_BOX: BoxDraft = { agent: '', mode: 'os', image: '', pick: null };
+const rowOf = (rows: readonly AgentSandbox[], agent: string): AgentSandbox | null => rows.find((row) => row.agent === agent) ?? null;
+// A specific agent with no row of its own falls back to the '*' row (internal/sandbox Confiner.Sandbox), so the
+// wildcard is part of the saved answer only then; a row for '*' is itself, not an inheritance.
+const pickOf = (rows: readonly AgentSandbox[], agent: string): SandboxPick => {
+  const own = rowOf(rows, agent);
+  const inherited = own !== null || agent === SANDBOX_AGENT_WILDCARD ? null : rowOf(rows, SANDBOX_AGENT_WILDCARD);
+  return { agent, own, inherited };
+};
+const sameSavedRow = (a: AgentSandbox | null, b: AgentSandbox | null): boolean => {
+  if (a === null || b === null) return a === b;
+  if (a.agent !== b.agent || a.mode !== b.mode) return false;
+  return a.mode === 'container' ? (a.image ?? '') === (b.image ?? '') : true;
+};
+const samePick = (pick: SandboxPick, now: SandboxPick): boolean =>
+  pick.agent === now.agent && sameSavedRow(pick.own, now.own) && sameSavedRow(pick.inherited, now.inherited);
+const savedRowText = (row: AgentSandbox): string => row.mode === 'container' ? `Container · image ${row.image ?? ''}` : 'OS sandbox';
+const savedText = (pick: SandboxPick): string => pick.own !== null ? `its own row: ${savedRowText(pick.own)}`
+  : pick.inherited !== null ? `inherited from *: ${savedRowText(pick.inherited)}` : 'no row: OS sandbox by default';
+const staleText = (now: SandboxPick): string =>
+  `The saved sandbox for ${now.agent} changed after you chose it (now ${savedText(now)}). Nothing was saved: choose ${now.agent} again in the Agent list to reload the current row.`;
+
 /** Per-agent sandbox mode and egress. An agent with no row uses the OS sandbox and default egress. */
 export function SecurityAgents({ agentIds, sandboxes, egress, disabled, sandboxDisabled, sandboxStatus, onSandboxes, onEgress }: Props) {
-  const [box, setBox] = useState<{ agent: string; mode: SandboxMode; image: string }>({ agent: '', mode: 'os', image: '' });
+  const [box, setBox] = useState<BoxDraft>(EMPTY_BOX);
   const [sandboxBusy, setSandboxBusy] = useState(false);
   const [sandboxProblem, setSandboxProblem] = useState<string | null>(null);
   const [out, setOut] = useState<{ agent: string; mode: EgressMode; hosts: string }>({ agent: '', mode: 'default', hosts: '' });
   const [problem, setProblem] = useState<string | null>(null);
   const locked = disabled || sandboxDisabled || sandboxBusy;
   const knownAgent = (agent: string) => agent === SANDBOX_AGENT_WILDCARD || agentIds.some((id) => id === agent);
-  const changeBox = (next: { agent: string; mode: SandboxMode; image: string }) => { setBox(next); setSandboxProblem(null); };
-  // Choosing an agent already listed loads its row so saving explicitly replaces it.
+  const changeBox = (next: BoxDraft) => { setBox(next); setSandboxProblem(null); };
+  // Choosing an agent already listed loads its row so saving explicitly replaces it, and records
+  // what the saved settings said about that agent then: its own row or its absence, plus the
+  // wildcard it inherits. A later prop push never rebases the draft; a save whose pick no longer
+  // matches is refused with an alert, so a stale draft cannot silently replace someone's row.
   const chooseAgent = (agent: string) => {
-    const existing = sandboxes.find((row) => row.agent === agent);
-    changeBox(existing === undefined ? { agent, mode: 'os', image: '' } : { agent, mode: existing.mode, image: existing.image ?? '' });
+    if (agent === '') { changeBox(EMPTY_BOX); return; }
+    const pick = pickOf(sandboxes, agent);
+    changeBox({ agent, mode: pick.own?.mode ?? 'os', image: pick.own?.image ?? '', pick });
   };
+  const pickNow = box.agent === '' ? null : pickOf(sandboxes, box.agent);
+  const stale = box.pick !== null && pickNow !== null && !samePick(box.pick, pickNow);
+  // One alert area: a save attempt's own message wins, else the pick no longer matching the
+  // saved rows is shown as soon as the props diverge, before anything is typed or clicked.
+  const alertText = sandboxProblem ?? (stale && pickNow !== null ? staleText(pickNow) : null);
   const saveBox = async () => {
     if (locked) return;
     const agent = box.agent; const image = box.image;
     if (agent === '') { setSandboxProblem('Choose the agent for the sandbox override.'); return; }
     if (!knownAgent(agent)) { setSandboxProblem(`${agent} is not on the current roster. Choose an exact agent from the list.`); return; }
+    const now = pickOf(sandboxes, agent);
+    if (box.pick === null || !samePick(box.pick, now)) { setSandboxProblem(staleText(now)); return; }
     if (box.mode === 'container') {
       if (image.trim() === '') { setSandboxProblem('A container sandbox needs the image you choose.'); return; }
       if (/\s/.test(image)) { setSandboxProblem('An image reference must not contain whitespace.'); return; }
       if (image.startsWith('-')) { setSandboxProblem('An image reference must not start with a dash.'); return; }
     }
     const row: AgentSandbox = box.mode === 'container' ? { agent, mode: 'container', image } : { agent, mode: 'os' };
-    const exists = sandboxes.some((item) => item.agent === agent);
-    const next = exists ? sandboxes.map((item) => item.agent === agent ? row : item) : [...sandboxes, row];
+    const next = now.own !== null ? sandboxes.map((item) => item.agent === agent ? row : item) : [...sandboxes, row];
     setSandboxProblem(null); setSandboxBusy(true);
     try {
       // false: the panel shows why beside the controls, and the fields stay for a retry.
-      if (await onSandboxes(next)) setBox({ agent: '', mode: 'os', image: '' });
+      if (await onSandboxes(next)) setBox(EMPTY_BOX);
     } finally { setSandboxBusy(false); }
   };
   const removeBox = async (agent: string) => {
@@ -79,12 +128,13 @@ export function SecurityAgents({ agentIds, sandboxes, egress, disabled, sandboxD
       {sandboxDisabled && <p className="adminRuntime__notice">Save or discard your other pending security settings first to change sandboxes.</p>}
       <fieldset className="securityPanel__add" disabled={locked}><legend>Save a sandbox override</legend>
         <label className="adminRuntime__field">Agent<select value={box.agent} onChange={(event) => chooseAgent(event.target.value)}><option value="">Choose an agent</option>{agentIds.map((id) => <option key={id} value={id}>{id}{sandboxes.some((row) => row.agent === id) ? ' (listed row)' : ''}</option>)}<option value="*">* (agents without their own row)</option></select></label>
+        {box.pick !== null && box.pick.own === null && box.pick.inherited !== null && <p className="adminRuntime__help">{box.agent} has no row of its own and takes <code>*</code>: {savedRowText(box.pick.inherited)}. Saving here gives {box.agent} its own row, which applies instead of <code>*</code>.</p>}
         <label className="adminRuntime__field">Mode<select value={box.mode} onChange={(event) => changeBox({ ...box, mode: event.target.value as SandboxMode })}><option value="os">OS sandbox</option><option value="container">Container</option></select></label>
         {box.mode === 'container' && <label className="adminRuntime__field">Image<input value={box.image} placeholder="registry/name:tag" onChange={(event) => changeBox({ ...box, image: event.target.value })} /></label>}
         <button type="button" onClick={() => void saveBox()}>Save sandbox override</button>
         {sandboxStatus && <p role="status" className="adminRuntime__status">{sandboxStatus}</p>}
       </fieldset>
-      {sandboxProblem && <p role="alert" className="adminRuntime__status">{sandboxProblem}</p>}
+      {alertText !== null && <p role="alert" className="adminRuntime__status">{alertText}</p>}
     </div>
     <div className="adminRuntime__card securityPanel__card">
       <h2>Agent egress</h2>

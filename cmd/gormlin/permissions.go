@@ -90,17 +90,23 @@ func composePermissions(registry *tools.Registry, authority *config.Authority, q
 // come from Admin. It must run inside an operator-wait tool (the settings tool
 // that carries the change registers with RegisterOperatorWait, like ask_user):
 // the turn is already parked, so waiting here cannot stall other tool calls.
+//
+// The card is an exact approval, not an ordinary question: WaitExact binds the
+// answer to this summary's digest, refuses a replay or a changed request under
+// the same tool identity, and never appears on the LAN viewer. An ordinary Wait
+// reuses whatever answer that key already holds, so a second security proposal
+// in one tool call could ride the approval given for the first one. Every
+// outcome is logged by Authority.guardSecurityEdit (security_guard.go) with the
+// error returned here as its cause, so this guard adds no receipt of its own.
 func securityEditCard(questions *askuser.Service) config.SecurityEditGuard {
 	return func(ctx context.Context, summary string) error {
 		execution := tools.ExecutionContextFrom(ctx)
 		if execution.AcceptedOrigin == nil || execution.OperationID == "" || execution.ToolCallID == "" {
 			return errors.New("no operator conversation to ask")
 		}
-		reply, err := questions.Wait(ctx, askuser.Identity{ConversationID: execution.AcceptedOrigin.ConversationID,
-			OperationID: execution.OperationID, ToolCallID: execution.ToolCallID + "#security"},
-			askuser.Request{Question: summary, Options: []askuser.Option{
-				{Label: "Allow this change", Description: "Apply exactly the change listed."},
-				{Label: "Deny", Description: "Leave security settings as they are."}}})
+		identity := askuser.Identity{ConversationID: execution.AcceptedOrigin.ConversationID,
+			OperationID: execution.OperationID, ToolCallID: execution.ToolCallID + "#security"}
+		reply, err := questions.WaitExact(ctx, identity, "Approve this security settings change?", summary)
 		if err != nil {
 			return err
 		}
