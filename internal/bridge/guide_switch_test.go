@@ -68,9 +68,11 @@ func (d *meterTestDiscovery) ReadRoute(_ context.Context, _ uint64, coord modeld
 }
 
 type meterTestAuthority struct {
-	target   seam.ContextWindowTarget
-	estimate seam.ContextRequestEstimate
-	calls    int
+	target      seam.ContextWindowTarget
+	estimate    seam.ContextRequestEstimate
+	estimateErr error
+	checkpoint  *seam.ContextCheckpoint
+	calls       int
 }
 
 func (a *meterTestAuthority) Send(context.Context, seam.SendCommand, message.Sink) (seam.Accepted, error) {
@@ -84,7 +86,11 @@ func (a *meterTestAuthority) Cancel(context.Context, seam.OpaqueID) (seam.Cancel
 func (a *meterTestAuthority) EstimateNextRequest(_ context.Context, target seam.ContextWindowTarget) (seam.ContextRequestEstimate, error) {
 	a.calls++
 	a.target = target
-	return a.estimate, nil
+	return a.estimate, a.estimateErr
+}
+
+func (a *meterTestAuthority) LatestContextCheckpoint(context.Context, seam.OpaqueID) (*seam.ContextCheckpoint, error) {
+	return a.checkpoint, nil
 }
 
 func meterRouteIntent(model string) seam.RouteModelIntent {
@@ -171,6 +177,65 @@ func TestChatMeterAfterGuidedWindowSwitchUsesTargetEstimate(t *testing.T) {
 	}
 	if m.WindowTokens == nil || *m.WindowTokens != 262144 || m.ModelID != "full-guide-model" {
 		t.Fatalf("reverse Chat meter window=%d model=%q, want 262144 on full-guide-model", valueOrZero(m.WindowTokens), m.ModelID)
+	}
+}
+
+// During an active turn after compaction the meter's old 3,802-token
+// cross-model count predates the saved summary, and the target estimator cannot
+// run while the turn is in flight. The meter must show the summary's window as
+// unavailable with the estimator's cause, never the stale count.
+func TestChatMeterAfterCheckpointDuringActiveTurnDoesNotLeakStaleCount(t *testing.T) {
+	at := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	oldChoice, newChoice := meterRouteIntent("full-guide-model"), meterRouteIntent("runner-4k")
+	oldView := meterAttemptView(oldChoice, 3802, at)
+	usage := &meterTestUsage{latest: &oldView, recent: []seam.UsageAttemptView{oldView}}
+	discovery := &meterTestDiscovery{limit: 4096, routeModel: "runner-4k", credentialGeneration: newChoice.CredentialGeneration}
+	authority := &meterTestAuthority{
+		estimateErr: seam.ContextRequestEstimateUnavailableError{Reason: seam.ContextEstimateActiveOperation},
+		checkpoint: &seam.ContextCheckpoint{ID: "checkpoint-1", ConversationID: "conv-switch",
+			CoveredGeneration: 1, CreatedAt: at.Add(time.Hour)},
+	}
+	deps := Deps{Usage: usage, ModelDiscovery: discovery, Authority: authority}
+	req := seam.UsageSummaryRequest{ContextConversationID: "conv-switch", SelectedRouteModel: &newChoice}
+	m := measureContextWindow(context.Background(), deps, req, seam.UsageLiveProjection{})
+	if authority.calls != 1 {
+		t.Fatalf("meter did not ask the target estimator after the checkpoint: calls=%d status=%s reason=%s",
+			authority.calls, m.Status, m.Reason)
+	}
+	if m.Status != seam.ContextStatusUnavailable || m.Reason != string(seam.ContextEstimateActiveOperation) {
+		t.Fatalf("meter after checkpoint during an active turn is %s/%s input=%d, want unavailable/%s",
+			m.Status, m.Reason, valueOrZero(m.InputTokens), seam.ContextEstimateActiveOperation)
+	}
+	if m.InputTokens != nil || m.AttemptID != "" || m.ObservedAt != nil || m.MeasurementSource != "" {
+		t.Fatalf("meter leaked the stale count after the estimator failed: input=%d attempt=%q observed_at=%v source=%q",
+			valueOrZero(m.InputTokens), m.AttemptID, m.ObservedAt, m.MeasurementSource)
+	}
+	if m.WindowTokens == nil || *m.WindowTokens != 4096 || m.ModelID != "runner-4k" {
+		t.Fatalf("meter lost the target window after the failed estimate: window=%d model=%q",
+			valueOrZero(m.WindowTokens), m.ModelID)
+	}
+
+	// Once idle, the compacted estimate replaces the old count exactly once.
+	authority.estimateErr = nil
+	authority.estimate.InputTokens = 800
+	m = measureContextWindow(context.Background(), deps, req, seam.UsageLiveProjection{})
+	if authority.calls != 2 || m.MeasurementSource != seam.ContextMeasurementNextRequestEstimate ||
+		m.Reason != message.ReasonObservationPredatesCheckpoint || valueOrZero(m.InputTokens) != 800 {
+		t.Fatalf("after the turn: calls=%d measurement=%+v", authority.calls, m)
+	}
+}
+
+func TestChatMeterKeepsSameModelObservationAfterCheckpoint(t *testing.T) {
+	at := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	choice := meterRouteIntent("runner-4k")
+	view := meterAttemptView(choice, 1180, at)
+	authority := &meterTestAuthority{checkpoint: &seam.ContextCheckpoint{ID: "cp", CreatedAt: at.Add(-time.Minute)}}
+	deps := Deps{Usage: &meterTestUsage{latest: &view}, Authority: authority,
+		ModelDiscovery: &meterTestDiscovery{limit: 4096, routeModel: choice.VendorModelID, credentialGeneration: choice.CredentialGeneration}}
+	req := seam.UsageSummaryRequest{ContextConversationID: "conv-switch", SelectedRouteModel: &choice}
+	m := measureContextWindow(context.Background(), deps, req, seam.UsageLiveProjection{})
+	if authority.calls != 0 || m.Status != seam.ContextStatusObserved || m.AttemptID != view.Attribution.AttemptID || valueOrZero(m.InputTokens) != 1180 {
+		t.Fatalf("valid same-model count replaced: calls=%d measurement=%+v", authority.calls, m)
 	}
 }
 

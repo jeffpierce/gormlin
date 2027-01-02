@@ -52,7 +52,8 @@ func logCostDetail(ctx context.Context, log *slog.Logger, decisionPoint string, 
 			log.Info("routing: candidate would force compaction", "receipt", true, "effect", "left out of the cost comparison",
 				"decision_point", decisionPoint, "pool", pool.Name, "vendor_model_id", c.Model, "level", c.Level, "cause", c.Dropped,
 				"window_tokens", c.WindowTokens, "usable_tokens", c.UsableTokens, "window_source", c.WindowSource,
-				"size_tokens", d.Cost.Inputs.SizeTokens())
+				"size_tokens", d.Cost.Inputs.SizeTokens(), "guide_adjust_tokens", c.GuideAdjustTokens,
+				"projected_size_tokens", d.Cost.Inputs.SizeTokens()+c.GuideAdjustTokens)
 		}
 		if c.WindowChecked && c.WindowTokens == 0 {
 			log.Info("routing: candidate window unknown", "receipt", true, "effect", "kept in the cost comparison",

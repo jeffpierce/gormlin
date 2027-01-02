@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/jeffpierce/gormlin/internal/contextbudget"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -23,10 +24,20 @@ func contextToolEstimate(job *dispatchJob) int64 {
 // a small Ollama window is never compacted for tools that are not sent.
 func (job *dispatchJob) deliveredToolTokens(window int64) (delivered, catalog int64) {
 	catalog = contextToolEstimate(job)
-	if job.hostToolPolicy != nil && catalog > 0 && window > 0 && !job.hostToolPolicy.HostToolsFit(catalog, window) {
-		return 0, catalog
+	return toolTokensForWindow(job.hostToolPolicy, catalog, window), catalog
+}
+
+// Only Ollama currently withholds tools. Estimates have a route identity,
+// not a live adapter; preparation takes the policy from the adapter itself.
+func estimatedToolTokens(routeType seam.OpaqueID, mode seam.ExecutionMode, catalog, window int64) int64 {
+	return toolTokensForWindow(provider.HostToolWindowPolicyForRoute(routeType, mode), catalog, window)
+}
+
+func toolTokensForWindow(policy seam.HostToolWindowPolicy, catalog, window int64) int64 {
+	if policy != nil && catalog > 0 && window > 0 && !policy.HostToolsFit(catalog, window) {
+		return 0
 	}
-	return catalog, catalog
+	return catalog
 }
 
 // preparedContextBudget is what the adapter's receipt shows as the window

@@ -39,16 +39,13 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 		}
 	}
 	if m.HasUsage() && m.WindowTokens != nil && *m.WindowTokens > 0 {
-		if m.CountsOtherModel() {
-			limit := contextbudget.LimitWindow(*m.WindowTokens, configured)
-			return a.replaceOtherModelCount(job, projected, m, limit), limit, observed
-		}
+		limit := contextbudget.LimitWindow(*m.WindowTokens, configured)
+		// Order the original attempt before a model switch clears its attribution.
 		if order := a.checkpointOrder(job, m, checkpoint, "preparation"); order.Predates {
 			// The last counted request ran before this chat was compacted, so its
 			// count is the old, larger context. Count the prepared request (saved
 			// summary plus what came after) against the same window instead.
-			tools, _ := job.deliveredToolTokens(contextbudget.LimitWindow(*m.WindowTokens, configured))
-			estimate := contextplan.Estimate(withStandingWindow(projected, contextbudget.LimitWindow(*m.WindowTokens, configured))) + tools
+			estimate := job.projectedInputTokens(projected, limit)
 			stale := m
 			m.Status, m.MeasurementSource, m.Reason = seam.ContextStatusEstimated, seam.ContextMeasurementLocalEstimate, ReasonObservationPredatesCheckpoint
 			m.InputTokens, m.AttemptID, m.ObservedAt = &estimate, "", nil
@@ -57,16 +54,17 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 				"checkpoint_id", checkpoint.ID, "checkpoint_created_at", checkpoint.CreatedAt,
 				"stale_usage_attempt_id", stale.AttemptID, "stale_usage_observed_at", stale.ObservedAt,
 				"stale_input_tokens", observedCounterValue(stale.InputTokens), "estimated_input_tokens", estimate,
-				"window_tokens", observedCounterValue(m.WindowTokens), "order_basis", order.Basis,
+				"window_tokens", limit, "order_basis", order.Basis, "stale_other_model", stale.CountsOtherModel(),
 				"stale_generation", order.AttemptGeneration, "covered_generation", order.CoveredGeneration,
 				"stale_dispatch_ordinal", order.AttemptOrdinal, "summary_dispatch_ordinal", order.SummaryOrdinal,
 				"effect", "keyframe and compaction decision use the estimate of the compacted request")
+		} else if m.CountsOtherModel() {
+			m = a.replaceOtherModelCount(job, projected, m, limit)
 		}
-		return m, contextbudget.LimitWindow(*m.WindowTokens, configured), observed
+		return m, limit, observed
 	}
 	if !m.HasUsage() && !freshConversation(req.History, m) {
-		tools, _ := job.deliveredToolTokens(contextbudget.LimitWindow(resolved.Tokens, configured))
-		estimate := contextplan.Estimate(withStandingWindow(projected, contextbudget.LimitWindow(resolved.Tokens, configured))) + tools
+		estimate := job.projectedInputTokens(projected, contextbudget.LimitWindow(resolved.Tokens, configured))
 		local := m
 		local.Status, local.MeasurementSource = seam.ContextStatusEstimated, seam.ContextMeasurementLocalEstimate
 		local.InputTokens, local.ModelID, local.AttemptID, local.ObservedAt = &estimate, req.Binding.VendorModelID, "", nil
@@ -74,6 +72,11 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 		m = contextbudget.ApplyContextBudget(local, requestContextBudget(job, req))
 	}
 	return m, contextbudget.LimitWindow(resolved.Tokens, configured), observed
+}
+
+func (job *dispatchJob) projectedInputTokens(projected seam.DispatchRequest, window int64) int64 {
+	tools, _ := job.deliveredToolTokens(window)
+	return contextplan.Estimate(withStandingWindow(projected, window)) + tools
 }
 
 // preparationWindow resolves the target's raw window through the shared order
