@@ -77,6 +77,7 @@ type Request struct {
 	// Destination is where the serving endpoint reported the model runs,
 	// read before sending; valuation prices a local run at no cost.
 	Destination seam.ObservedDestination `json:"destination,omitempty"`
+	GuideTokens *int64                   `json:"guide_tokens,omitempty"`
 
 	Admitted   time.Time  `json:"admitted"`
 	Effect     *time.Time `json:"effect,omitempty"`

@@ -133,6 +133,7 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 		return a.preflightFailure(ctx, err)
 	}
 	if req.UsageObserver != nil {
+		plan.standing.RecordEncodedGuide(req.UsageObserver)
 		if err = req.UsageObserver.BeforeEffect(ctx, seam.UsageEffect{ObservedAt: time.Now().UTC(), ObservedDestination: facts.destination}); err != nil {
 			return out, err
 		}

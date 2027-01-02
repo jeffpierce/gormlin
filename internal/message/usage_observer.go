@@ -21,6 +21,7 @@ type dispatchUsageObserver struct {
 	preIssueErr     error
 	onEffect        func(time.Time)
 	onHandoff       func(context.Context)
+	guideTokens     *int64
 	// Any ambiguous marker error remains possible effect. Only the usage
 	// owner's explicit refusal before its effect write proves no effect.
 	effectAttempted bool
@@ -46,6 +47,10 @@ func (a *Authority) newDispatchUsageObserver(job *dispatchJob, req seam.Dispatch
 	return observer
 }
 
+func (o *dispatchUsageObserver) RecordEncodedGuide(tokens int64) {
+	o.guideTokens = &tokens
+}
+
 func (o *dispatchUsageObserver) BeforeEffect(ctx context.Context, e seam.UsageEffect) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -59,6 +64,7 @@ func (o *dispatchUsageObserver) BeforeEffect(ctx context.Context, e seam.UsageEf
 		}
 	}
 	at := time.Now().UTC()
+	e.GuideTokens = o.guideTokens
 	err := o.store.MarkEffect(ctx, o.id, e)
 	var refused seam.UsageEffectRefusal
 	if errors.As(err, &refused) && refused.NoEffectQualified() {

@@ -29,6 +29,31 @@ type StandingGuideSelection struct {
 	StandingTokens int64
 }
 
+// GuideTokens counts only the built-in guide and the separator that leaves
+// with it, never the definition or its replacement framing.
+func (s StandingGuideSelection) GuideTokens() int64 {
+	if s.GuideBytes == 0 {
+		return 0
+	}
+	return estimateStandingTokens(s.GuideBytes + len(gormlinOperatingPromptSeparator))
+}
+
+// RecordEncodedGuide stages the encoder's choice for the attempt's effect
+// marker. Estimates and preflight checks are not evidence of delivery.
+func (s StandingGuideSelection) RecordEncodedGuide(observer seam.UsageObserver) {
+	if o, ok := observer.(interface{ RecordEncodedGuide(int64) }); ok && s.Variant != "" {
+		o.RecordEncodedGuide(s.GuideTokens())
+	}
+}
+
+// WireStandingInstructions is for encoders using the prepared budget. Ollama
+// records its final selection separately, after observing the loaded runner.
+func WireStandingInstructions(req seam.DispatchRequest) string {
+	text, selection := StandingInstructionsForWindow(req, StandingGuideWindow(req))
+	selection.RecordEncodedGuide(req.UsageObserver)
+	return text
+}
+
 // standingGuidePrefix is the one shorter form of the guide: the title and
 // opening paragraph before its first section. It is the same bytes on every
 // small window (a stable prompt prefix) and a prefix of the whole guide, never
