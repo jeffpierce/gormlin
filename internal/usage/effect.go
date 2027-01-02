@@ -48,6 +48,7 @@ func (s *Store) MarkEffect(ctx context.Context, id seam.OpaqueID, e seam.UsageEf
 	v.EffectAt = &e.ObservedAt
 	v.Outcome = "effect_attempted"
 	v.ObservedDestination = e.ObservedDestination
+	v.GuideTokens = e.GuideTokens
 	if e.ProviderSession != nil {
 		v.ProviderSession = e.ProviderSession
 	}

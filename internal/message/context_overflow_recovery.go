@@ -50,6 +50,7 @@ func (a *Authority) reprojectOverflowCheckpoint(ctx context.Context, job *dispat
 	appendCompletedContextCheckpoint(job, &projected, saved.checkpoint)
 	budget := saved.budget
 	*budgeted = &budget
+	projected.ContextBudget = &budget
 	estimate := contextplan.Estimate(projected) + saved.toolTokens
 	a.logWith(job.op.operationID, job.op.traceID).Info("message: overflow checkpoint reprojected", "receipt", true,
 		"conversation_id", job.cmd.ConversationID, "checkpoint_id", saved.checkpoint.ID, "window_tokens", budget.WindowTokens,

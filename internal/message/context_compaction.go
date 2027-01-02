@@ -101,6 +101,9 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 	}
 	toolTokens, catalogTokens := job.deliveredToolTokens(window)
 	*budgeted = preparedContextBudget(window, budget, measurement, toolTokens, catalogTokens)
+	// The guide a small window carries is sized by the window, so the estimate
+	// (and every request derived from these) counts what will be sent.
+	projected.ContextBudget, req.ContextBudget = *budgeted, *budgeted
 	bodyTokens := contextplan.Estimate(projected)
 	before := bodyTokens + toolTokens
 	job.preparedEstimate = before
@@ -115,6 +118,7 @@ func (a *Authority) prepareHostContext(ctx context.Context, job *dispatchJob, ad
 		"estimated_input_tokens", before, "preparation_budget", window,
 		"window_observed", observed != nil || measurement.Status == "observed", "usable_tokens", budget.UsableTokens,
 		"reply_reserve_tokens", budget.ReplyReserveTokens, "manual", manual)
+	a.logStandingGuide(job, projected)
 	if !budget.Viable && !forced && job.contextOverflow == nil {
 		// The reserve is capped at half the window, so this needs an invalid
 		// policy: automatic compaction is off for this request, and says so.

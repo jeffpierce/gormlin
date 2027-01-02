@@ -10,21 +10,24 @@ import (
 
 var _ seam.SourceModelStartWindowReader = (*Authority)(nil)
 
-// startSize is the size of the start conversation's next request for one
-// execution mode, or why it could not be counted.
+// startSize caches the projected body (tokens) and advertised catalog for
+// one execution mode, not the first route's decision to send the catalog.
 type startSize struct {
-	tokens int64
-	cause  string
+	tokens  int64
+	catalog int64
+	cause   string
+	request seam.DispatchRequest
 }
 
 // StartWindows answers, for each listed route model, whether the conversation
 // "Open Gormlin" opens (the standing main) fits it before anything is sent:
 // routeWindow, the rule Auto applies to its candidates, at the size of that
 // conversation's next request as EstimateNextRequest counts it (the number the
-// context meter shows). The size is counted once per execution mode: it is the
-// base prompt, tool definitions and history of that conversation, which do not
-// depend on which listed model would answer. A size or window that cannot be
-// resolved leaves the model Unknown, and unknown is never too small.
+// context meter shows). The transcript is read once per execution mode: the
+// base prompt, tool definitions and history of that conversation do not depend
+// on which listed model would answer. Each route selects its own guide form
+// and tool delivery policy. A size or window that cannot be resolved leaves
+// the model Unknown, and unknown is never too small.
 func (a *Authority) StartWindows(ctx context.Context, routes []seam.RouteModelIntent) []seam.SourceModelStartWindow {
 	log := a.logWith("", "")
 	out := make([]seam.SourceModelStartWindow, 0, len(routes))
@@ -54,14 +57,20 @@ func (a *Authority) StartWindows(ctx context.Context, routes []seam.RouteModelIn
 	sizes := map[seam.ExecutionMode]startSize{}
 	fits, tooSmall, unresolved := 0, 0, 0
 	for _, route := range routes {
+		// The window does not depend on the size, so resolve it first and size
+		// the guide for it; Forces is asked at that size below.
+		window := a.routeWindow(ctx, revision, general, in, route, 0)
 		size, counted := sizes[route.ExecutionMode]
 		if !counted {
-			size = a.startSize(ctx, main.ConversationID, route)
+			size = a.startSize(ctx, main.ConversationID, route, window.Tokens)
 			sizes[route.ExecutionMode] = size
 		}
-		row := seam.SourceModelStartWindow{VendorModelID: route.VendorModelID, StartTokens: size.tokens, Unknown: size.cause}
+		body, guideAdjust := size.at(window.Tokens)
+		tools := estimatedToolTokens(route.RouteTypeID, route.ExecutionMode, size.catalog, window.Tokens)
+		startTokens := body + tools
+		row := seam.SourceModelStartWindow{VendorModelID: route.VendorModelID, StartTokens: startTokens, Unknown: size.cause}
 		if size.cause == "" {
-			w := a.routeWindow(ctx, revision, general, in, route, size.tokens)
+			w := a.routeWindow(ctx, revision, general, in, route, startTokens)
 			row.WindowTokens, row.UsableTokens, row.WindowSource = w.Tokens, w.Usable, w.Source
 			row.ForcesCompaction, row.Unknown = w.Forces, w.Unknown
 		}
@@ -73,7 +82,7 @@ func (a *Authority) StartWindows(ctx context.Context, routes []seam.RouteModelIn
 		default:
 			fits++
 		}
-		logStartWindow(log, main.ConversationID, revision, row)
+		logStartWindow(log, main.ConversationID, revision, row, route.RouteTypeID, &size, guideAdjust, tools)
 		out = append(out, row)
 	}
 	log.Info("message: start windows", "decision_point", "first_run_start_window", "conversation_id", main.ConversationID,
@@ -81,12 +90,14 @@ func (a *Authority) StartWindows(ctx context.Context, routes []seam.RouteModelIn
 	return out
 }
 
-// startSize counts the start conversation's next request on route.
-func (a *Authority) startSize(ctx context.Context, conversationID seam.OpaqueID, route seam.RouteModelIntent) startSize {
+// startSize counts the start conversation's next request on route, sized for
+// window (0: the estimate resolves it).
+func (a *Authority) startSize(ctx context.Context, conversationID seam.OpaqueID, route seam.RouteModelIntent, window int64) startSize {
 	target := route
-	estimate, err := a.EstimateNextRequest(ctx, seam.ContextWindowTarget{ConversationID: conversationID, RouteModel: &target})
+	var counted startSize
+	_, err := a.estimateNext(ctx, seam.ContextWindowTarget{ConversationID: conversationID, RouteModel: &target, WindowTokens: window}, &counted)
 	if err == nil {
-		return startSize{tokens: estimate.InputTokens}
+		return counted
 	}
 	var unavailable seam.ContextRequestEstimateUnavailableError
 	switch {
@@ -100,9 +111,13 @@ func (a *Authority) startSize(ctx context.Context, conversationID seam.OpaqueID,
 	return startSize{cause: "estimate_unavailable"}
 }
 
-func logStartWindow(log *slog.Logger, conversationID seam.OpaqueID, revision seam.ConfigRevision, row seam.SourceModelStartWindow) {
+func logStartWindow(log *slog.Logger, conversationID seam.OpaqueID, revision seam.ConfigRevision,
+	row seam.SourceModelStartWindow, routeType seam.OpaqueID, size *startSize, guideAdjust, tools int64) {
 	log.Debug("message: start window", "decision_point", "first_run_start_window", "conversation_id", conversationID,
 		"config_revision", revision.String(), "vendor_model_id", row.VendorModelID, "window_tokens", row.WindowTokens,
 		"usable_tokens", row.UsableTokens, "start_tokens", row.StartTokens, "window_source", row.WindowSource,
-		"forces_compaction", row.ForcesCompaction, "unknown", row.Unknown)
+		"forces_compaction", row.ForcesCompaction, "unknown", row.Unknown,
+		"counted_tokens", size.tokens+tools, "guide_adjust_tokens", guideAdjust,
+		"route_type_id", routeType, "host_tool_catalog_tokens", size.catalog, "tool_tokens", tools,
+		"host_tools_predicted_withheld", tools < size.catalog)
 }

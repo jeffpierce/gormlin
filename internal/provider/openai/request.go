@@ -69,8 +69,8 @@ func encodeRequestWith(req seam.DispatchRequest, definitions func() []seam.ToolD
 	}
 	b := requestBuilder{calls: make(map[seam.OpaqueID]seam.ToolCall), answered: make(map[seam.OpaqueID]bool),
 		responses: responsesModel, compat: opts.Compat, binding: req.Binding, route: req.RouteModel}
-	if req.AgentDefinition != nil {
-		b.messages = append(b.messages, wireMessage{Role: "system", Content: provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())})
+	if standing := provider.WireStandingInstructions(req); standing != "" {
+		b.messages = append(b.messages, wireMessage{Role: "system", Content: standing})
 	}
 	subscription := req.Binding.RouteTypeID == SubscriptionRouteType
 	host, closing := provider.HostContextInstructions(req), ""

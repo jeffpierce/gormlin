@@ -106,8 +106,8 @@ func buildRequest(req seam.DispatchRequest, fallback func() []seam.ToolDefinitio
 	profile := chatProfileFor(model)
 	// Every instruction source gets its own system part: a standing agent's
 	// definition must survive host context, goal, inbox-trust and recovery text.
-	if req.AgentDefinition != nil {
-		b.system("standing_agent", provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions()))
+	if standing := provider.WireStandingInstructions(req); standing != "" {
+		b.system("standing_agent", standing)
 	}
 	if host := provider.HostContextInstructions(req); host != "" {
 		b.system("host_context", host)

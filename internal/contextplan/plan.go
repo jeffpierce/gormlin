@@ -173,9 +173,7 @@ func Estimate(req seam.DispatchRequest) int64 {
 			b.Write(raw)
 		}
 	}
-	if req.AgentDefinition != nil {
-		b.WriteString(provider.ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions()))
-	}
+	b.WriteString(provider.RequestStandingInstructions(req))
 	for _, e := range req.History.Entries {
 		if e.WorkingTurns != nil {
 			writeJSON(map[string]any{"generation": e.ConversationGeneration, "working_turns": e.WorkingTurns})

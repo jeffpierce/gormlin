@@ -69,7 +69,7 @@ func (w attachmentWire) prompt(ctx context.Context, req seam.DispatchRequest) in
 		n = 2_000_000 + seed
 	} else {
 		n = 256 << 10
-		n += w.text(req.AgentDefinition.EffectiveInstructions()) + w.text(provider.HostContextInstructions(req))
+		n += w.text(provider.RequestStandingInstructions(req)) + w.text(provider.HostContextInstructions(req))
 		if req.HostTools != nil {
 			for _, def := range req.HostTools.Definitions {
 				n += 256 + w.text(def.Name) + w.text(def.Description) + w.text(string(def.InputSchema))

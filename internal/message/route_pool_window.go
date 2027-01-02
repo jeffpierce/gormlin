@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/jeffpierce/gormlin/internal/contextbudget"
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/routing"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
@@ -13,8 +14,10 @@ import (
 // windowSettings are the conversation's and the standing agent's inputs to a
 // window check, read once per check: the conversation's window choice and the agent's configured window.
 type windowSettings struct {
-	choice     string
-	configured *int64
+	choice      string
+	configured  *int64
+	agent       *seam.StandingAgentDefinition
+	prefixGuide *int64 // Auto only; nil when the source guide is unknown
 }
 
 // readWindowSettings reads the window inputs for one conversation and agent.
@@ -34,6 +37,7 @@ func (a *Authority) readWindowSettings(ctx context.Context, endpoint seam.Surfac
 			agent = nil
 		}
 	}
+	out.agent = agent
 	if captured, err := seam.CaptureAcceptedModelRequestSettings(general, agent); err == nil && captured != nil {
 		out.configured = captured.ContextWindowTokens
 	}
@@ -63,10 +67,16 @@ func (a *Authority) routeWindow(ctx context.Context, revision seam.ConfigRevisio
 	req := seam.DispatchRequest{RouteModel: &coordinate}
 	resolved, _ := a.preparationWindow(ctx, req, in.configured, full)
 	window := contextbudget.LimitWindow(resolved.Tokens, in.configured)
+	var adjust int64
+	if in.prefixGuide != nil && coordinate.ExecutionMode == seam.ExecutionModeOrdinary {
+		req.Binding, req.AgentDefinition = coordinate.BindingProjection(), in.agent
+		_, guide := provider.StandingInstructionsForWindow(req, window)
+		adjust = guide.GuideTokens() - *in.prefixGuide
+	}
 	policy := contextbudget.FromSettings(&general.ContextCompaction)
 	budget := policy.ForWindow(window)
 	return routing.CandidateWindow{Tokens: window, Usable: budget.UsableTokens, Source: resolved.Source,
-		Forces: policy.AutoSummarize(budget, size)}
+		GuideAdjustTokens: adjust, Forces: policy.AutoSummarize(budget, size+adjust)}
 }
 
 // candidateWindows answers routeWindow for each Auto candidate of this send.
@@ -74,15 +84,37 @@ func (a *Authority) candidateWindows(ctx context.Context, cmd *seam.SendCommand,
 	general seam.GeneralSettings, pool routing.Pool, log *slog.Logger) routing.WindowSource {
 	var once sync.Once
 	var in windowSettings
-	load := func() {
+	load := func(inputs routing.CostInputs) {
 		var endpoint seam.SurfaceEndpoint
 		if cmd.Origin != nil {
 			endpoint = cmd.Origin.Endpoint
 		}
-		in = a.readWindowSettings(ctx, endpoint, cmd.ConversationID, cmd.StandingAgentID, revision, general, log.With("pool", pool.Name))
+		log = log.With("pool", pool.Name, "conversation_id", cmd.ConversationID, "prefix_source", inputs.PrefixSource,
+			"config_revision", revision.String())
+		in = a.readWindowSettings(ctx, endpoint, cmd.ConversationID, cmd.StandingAgentID, revision, general, log)
+		// Only replace a guide counted in this prefix. A window cannot prove
+		// what the encoder sent, nor can a guide spend reply or pending tokens.
+		switch n := inputs.PrefixGuideTokens; {
+		case n == nil:
+			log.Debug("routing: auto guide unchanged", "cause", "no_recorded_guide")
+		case *n < 0 || *n > inputs.PrefixTokens:
+			log.Debug("routing: auto guide unchanged", "cause", "guide_outside_prefix", "source_guide_tokens", *n, "prefix_tokens", inputs.PrefixTokens)
+		default:
+			in.prefixGuide = n
+		}
 	}
-	return func(ctx context.Context, member int, size int64) routing.CandidateWindow {
-		once.Do(load)
-		return a.routeWindow(ctx, revision, general, in, pool.Members[member].Route, size)
+	return func(ctx context.Context, member int, inputs routing.CostInputs) routing.CandidateWindow {
+		once.Do(func() { load(inputs) })
+		route := pool.Members[member].Route
+		w := a.routeWindow(ctx, revision, general, in, route, inputs.SizeTokens())
+		if w.GuideAdjustTokens != 0 {
+			log.Info("routing: auto candidate guide size adjusted", "receipt", true, "decision_point", "route_choice",
+				"vendor_model_id", route.VendorModelID, "window_tokens", w.Tokens, "usable_tokens", w.Usable,
+				"source_guide_tokens", *in.prefixGuide, "candidate_guide_tokens", *in.prefixGuide+w.GuideAdjustTokens,
+				"pricing_size_tokens", inputs.SizeTokens(), "guide_adjust_tokens", w.GuideAdjustTokens,
+				"projected_size_tokens", inputs.SizeTokens()+w.GuideAdjustTokens, "forces_compaction", w.Forces,
+				"cause", "standing_guide_differs")
+		}
+		return w
 	}
 }

@@ -154,7 +154,7 @@ func (c anthropicRequestCodec) EncodeBodyWithAdjustments(req seam.DispatchReques
 	} else {
 		turns = append(turns, provanthropic.TurnsFromCanonical(req.CurrentPromptInput())...)
 	}
-	system := provanthropic.SystemInstructionBlocks(anthropicRouteIdentity(req.Binding), req.AgentDefinition)
+	system := provanthropic.SystemInstructionBlocks(anthropicRouteIdentity(req.Binding), provider.WireStandingInstructions(req))
 	if host := provider.HostContextInstructions(req); host != "" {
 		system = append(system, provanthropic.SystemBlock{Type: "text", Text: host})
 	}

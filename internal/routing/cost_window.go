@@ -6,7 +6,7 @@ import (
 )
 
 // DroppedWouldForceCompaction is why a candidate left the price comparison:
-// its window for this conversation is smaller than the size being costed, so
+// its window for this conversation is smaller than the projected input, so
 // sending to it would first compact (summarise) the conversation to fit.
 const DroppedWouldForceCompaction = "would_force_compaction"
 
@@ -20,29 +20,30 @@ const (
 // the message authority resolves it (the conversation's window choice and the
 // account switch included). Tokens is the raw window and Usable what automatic
 // compaction allows before it summarises (window minus reserve); Forces says
-// automatic compaction would trigger at the size asked about. Tokens is 0 when
+// automatic compaction would trigger after GuideAdjustTokens. Tokens is 0 when
 // the window could not be resolved, and Unknown then says why: such a
 // candidate is never dropped for its window.
 type CandidateWindow struct {
-	Tokens, Usable int64
-	Source         string
-	Unknown        string
-	Forces         bool
+	Tokens, Usable    int64
+	Source            string
+	Unknown           string
+	Forces            bool
+	GuideAdjustTokens int64
 }
 
-// WindowSource resolves member's window for a request of size tokens.
-type WindowSource func(ctx context.Context, member int, size int64) CandidateWindow
+// WindowSource resolves member's window and projects the input for it.
+type WindowSource func(ctx context.Context, member int, inputs CostInputs) CandidateWindow
 
 // applyWindows stamps each candidate with its window and drops those that
-// would force compaction at the report's size (they stay listed).
+// would force compaction at their own projected sizes (they stay listed).
 func applyWindows(ctx context.Context, report *CostReport, windows WindowSource) {
 	if windows == nil {
 		return
 	}
-	size := report.Inputs.SizeTokens()
 	for i := range report.Candidates {
 		c := &report.Candidates[i]
-		w := windows(ctx, c.Member, size)
+		w := windows(ctx, c.Member, report.Inputs)
+		c.GuideAdjustTokens = w.GuideAdjustTokens
 		c.WindowChecked, c.WindowTokens, c.UsableTokens, c.WindowSource, c.WindowUnknown = true, w.Tokens, w.Usable, w.Source, w.Unknown
 		if w.Tokens > 0 && w.Forces {
 			c.Dropped = DroppedWouldForceCompaction
@@ -81,6 +82,9 @@ func (c CandidateCost) windowText() string {
 	out := ":window=unknown"
 	if c.WindowTokens > 0 {
 		out = ":window=" + strconv.FormatInt(c.WindowTokens, 10) + "/usable=" + strconv.FormatInt(c.UsableTokens, 10)
+	}
+	if c.GuideAdjustTokens != 0 {
+		out += ":guide_adjust=" + strconv.FormatInt(c.GuideAdjustTokens, 10)
 	}
 	if c.Dropped != "" {
 		out += ":dropped=" + c.Dropped

@@ -94,6 +94,11 @@ func (e *Estimator) inputs(history, sample []seam.UsageAttemptView) (*seam.Usage
 	in := routing.CostInputs{PrefixSource: "none", ExpectedOutputSource: "none"}
 	if len(history) > 0 {
 		last := history[0]
+		// Only this attempt contributed the prefix. An account sample below
+		// supplies output and quote attribution, never a conversation guide.
+		if route := last.Attribution.SelectedRouteModel; route != nil && route.ExecutionMode == seam.ExecutionModeOrdinary {
+			in.PrefixGuideTokens = last.GuideTokens
+		}
 		in.PrefixTokens, in.NewInputTokens, in.ExpectedOutput = *last.Counters.InputTokens, *last.Counters.OutputTokens, *last.Counters.OutputTokens
 		in.PrefixSource = "usage_log:last_request_input:" + string(last.Attribution.AttemptID)
 		in.ExpectedOutputSource = "conversation_last_output"
