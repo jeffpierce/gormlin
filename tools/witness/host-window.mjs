@@ -82,7 +82,7 @@ export async function hostWindow(ctx, { panel = 680 } = {}) {
         for (let x = from; x <= to; x++) {
           let n = 0;
           for (let y = first; y <= last; y++) if (accent(x, y)) n++;
-          if (n >= 8) { if (left < 0) left = x; right = x; filled += n; }
+          if (n >= height / 2) { if (left < 0) left = x; right = x; filled += n; }
         }
         if (left < 0) continue;
         const width = right - left + 1;
