@@ -33,14 +33,19 @@ export async function hostWindow(ctx, { panel = 680 } = {}) {
     };
     window.__hostPicture = { baseline: null };
     window.__hostKeep = async (data) => { window.__hostPicture.baseline = await load(data); return true; };
-    // How much of the display moved since the kept picture (every 4th pixel). A modal dims the
-    // whole window at once; a new transcript row moves only a part of it.
-    window.__hostMoved = async (data) => {
+    // How much of the app's window moved since the kept picture (every 4th pixel of its rect). The
+    // display around the window (1440x900 around the app's 1024x768, observed) never moves and
+    // would cap the answer below the 0.75 that calls a card up. A modal dims the whole window at
+    // once; a new transcript row moves only a part of it.
+    window.__hostMoved = async (data, rect) => {
       const now = await load(data), was = window.__hostPicture.baseline;
       if (!was || was.width !== now.width || was.height !== now.height) return { moved: -1 };
+      const x0 = Math.max(0, rect.x), y0 = Math.max(0, rect.y);
+      const x1 = Math.min(now.width, rect.x + rect.width), y1 = Math.min(now.height, rect.y + rect.height);
+      if (x1 <= x0 || y1 <= y0) return { moved: -1 };
       let moved = 0, total = 0;
-      for (let y = 0; y < now.height; y += 4) {
-        for (let x = 0; x < now.width; x += 4) {
+      for (let y = y0; y < y1; y += 4) {
+        for (let x = x0; x < x1; x += 4) {
           const i = (y * now.width + x) * 4;
           const d = Math.abs(now.data[i] - was.data[i]) + Math.abs(now.data[i + 1] - was.data[i + 1])
             + Math.abs(now.data[i + 2] - was.data[i + 2]);
@@ -52,12 +57,14 @@ export async function hostWindow(ctx, { panel = 680 } = {}) {
     };
     // The card's filled primary button: an accent run at least 120 wide and 40 to 80 tall. The
     // Send button (44 px) and a nav underline (2 px) are neither; a bright focus ring is too light.
+    // The app's dark theme paints its filled buttons (60,53,203) (observed on the onboarding
+    // Continue button), so the blue bound is 230, not 200.
     window.__hostPrimary = async (data, from, to) => {
       const shot = await load(data);
       const accent = (x, y) => {
         const i = (y * shot.width + x) * 4;
         const r = shot.data[i], g = shot.data[i + 1], b = shot.data[i + 2];
-        return b > 90 && b < 200 && b - r > 45 && b - g > 45; // --color-action-primary-background
+        return b > 90 && b < 230 && b - r > 45 && b - g > 45; // --color-action-primary-background
       };
       const runs = [];
       let top = -1;
@@ -100,7 +107,8 @@ export async function hostWindow(ctx, { panel = 680 } = {}) {
     return win;
   };
   const keep = async (file) => { await ctx.page.evaluate((data) => window.__hostKeep(data), b64(file)); };
-  const moved = async (file) => (await ctx.page.evaluate((data) => window.__hostMoved(data), b64(file))).moved;
+  const moved = async (file) => (await ctx.page.evaluate(({ data, rect }) => window.__hostMoved(data, rect),
+    { data: b64(file), rect: { x: win.x, y: win.y, width: win.width, height: win.height } })).moved;
   const cardUp = async (file) => (await moved(capture(file))) >= 0.75;
   // Two pictures in a row agree before a card is called up, so a repaint in flight is not one.
   const waitCard = async (file, ms = 60000) => {
