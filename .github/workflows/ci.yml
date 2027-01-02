@@ -159,7 +159,31 @@ jobs:
         with:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
+      # SCRATCH (agent-container leaf C, temporary for the hosted run; join restores the
+      # ordinary list below): the Ubuntu app job runs only the agent-container scenario on
+      # real Docker, after build and witness dependencies and before the ordinary Linux
+      # scenarios, which are paused with `if: false` for this agent-container-only run.
+      - name: Docker and the alpine:3.21 image
+        run: |
+          docker version --format json
+          docker pull alpine:3.21
+          docker image inspect alpine:3.21 --format '{{.Id}} {{.RepoTags}}'
+      - name: Agent container witness (agent-container only, scratch)
+        timeout-minutes: 9
+        run: |
+          mkdir -p "$HOME/gormlin-witness-out/failed/agent-container"
+          perl tools/witness/limit.pl 420 node tools/witness/ui-controls.mjs --limit-seconds 300 --scenarios agent-container --data-root "$HOME/gormlin-witness-out/witness-ci-agent-container" --out "$HOME/gormlin-witness-out/failed/agent-container"
+      - name: Keep the agent container witness diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-agent-container-scratch
+          path: |
+            ~/gormlin-witness-out/failed/agent-container
+            ~/gormlin-witness-out/witness-ci-agent-container/logs
+          if-no-files-found: warn
       - name: Test the app
+        if: false # SCRATCH: ordinary Linux scenario list paused for the agent-container-only scratch run
         timeout-minutes: 30
         run: sh tools/witness/ci.sh
       - name: Keep the logs and screenshots of what failed
