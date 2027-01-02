@@ -71,7 +71,9 @@ func (a *Adapter) encodeWithPlan(req seam.DispatchRequest, observe bool, plan *r
 	b := requestBuilder{calls: make(map[seam.OpaqueID]seam.ToolCall), supportsImageInput: a.SupportsImageInputFor(req), textTools: replayText,
 		toolResultImages: a.DeliversToolResultImagesFor(req), generated: generatedImages{route: req.RouteModel}}
 	hostContextInstructions := provider.HostContextInstructions(req)
-	if standing := provider.RequestStandingInstructions(req); standing != "" {
+	standing, selection := provider.StandingInstructionsForWindow(req, plan.standingWindow(req))
+	plan.standing = selection
+	if standing != "" {
 		b.messages = append(b.messages, wireMessage{Role: "system", Content: standing})
 	}
 	if hostContextInstructions != "" {

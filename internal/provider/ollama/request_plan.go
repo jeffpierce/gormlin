@@ -1,6 +1,7 @@
 package ollama
 
 import (
+	"github.com/jeffpierce/gormlin/internal/provider"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -10,6 +11,7 @@ type requestPlan struct {
 	tools       toolPlan
 	window      contextWindowPlan
 	temperature temperaturePlan
+	standing    provider.StandingGuideSelection // set by the encode that builds the body
 }
 
 // gormlinDefaultTemperature is the shipped Admin temperature, from its one
