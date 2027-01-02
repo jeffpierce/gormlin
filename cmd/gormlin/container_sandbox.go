@@ -21,11 +21,10 @@ var (
 
 // sharedContainerManager is the one container runtime detector: the job
 // launcher and the exec tool must agree on it. The first caller probes docker
-// and podman at boot; each probe is bounded.
+// and podman when a caller asks (launch or Admin refresh); each probe is bounded.
 func sharedContainerManager(log *slog.Logger) *container.Manager {
 	containerManagerOnce.Do(func() {
 		containerManager = container.NewManager(log)
-		containerManager.Refresh(context.Background())
 	})
 	return containerManager
 }
