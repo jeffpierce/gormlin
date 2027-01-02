@@ -7,6 +7,20 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
+// A conversation estimate is already "estimated". Only the next-request
+// source proves we replaced it. On failure retain the target's window and
+// the estimator's cause, never the superseded count or its attribution.
+func replaceStaleCount(ctx context.Context, deps Deps, target contextwindow.Target, stale seam.ContextWindowMeasurement, reason string) (seam.ContextWindowMeasurement, string) {
+	estimate := nextRequestEstimate(ctx, deps, target, stale, nil)
+	if estimate.MeasurementSource == seam.ContextMeasurementNextRequestEstimate {
+		estimate.Reason = reason
+		return estimate, "estimated"
+	}
+	estimate.Status, estimate.MeasurementSource = seam.ContextStatusUnavailable, ""
+	estimate.InputTokens, estimate.AttemptID, estimate.ObservedAt = nil, "", nil
+	return estimate, estimate.Reason
+}
+
 // replaceOtherModelCount keeps the meter from dividing another model's counted
 // request by this target's window. The guide a request carries depends on the
 // window (full guide on a large one, its first section on a 4,096-token
@@ -15,16 +29,7 @@ import (
 // be made (active operation, native context, unreadable settings) the meter
 // shows the target's window with no figure and the reason, never the stale count.
 func replaceOtherModelCount(ctx context.Context, deps Deps, target contextwindow.Target, stale seam.ContextWindowMeasurement) seam.ContextWindowMeasurement {
-	estimate := nextRequestEstimate(ctx, deps, target, stale, nil)
-	outcome := "estimated"
-	if estimate.MeasurementSource == seam.ContextMeasurementNextRequestEstimate {
-		estimate.Reason = seam.ContextReasonOtherModelCountReplaced
-	} else {
-		// nextRequestEstimate returned stale with the estimator's failure reason.
-		outcome = estimate.Reason
-		estimate.Status, estimate.MeasurementSource = seam.ContextStatusUnavailable, ""
-		estimate.InputTokens, estimate.AttemptID, estimate.ObservedAt = nil, "", nil
-	}
+	estimate, outcome := replaceStaleCount(ctx, deps, target, stale, seam.ContextReasonOtherModelCountReplaced)
 	if deps.Log != nil {
 		deps.Log.Debug("context meter replaced another model's count", "module", "bridge", "conversation_id", target.ConversationID,
 			"stale_usage_attempt_id", stale.AttemptID, "stale_usage_observed_at", stale.ObservedAt,
