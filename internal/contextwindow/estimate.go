@@ -14,7 +14,8 @@ const estimateLookback = seam.ContextEstimateLookback
 // the latest attempt used a different route/model, reported no complete input
 // count, or is still running with no earlier request on this target measured.
 // Occupancy is the newest complete request_cumulative input count
-// in the conversation (any model); the window is the TARGET model's window
+// in the conversation (any model; one from another model is always labelled
+// cross_model_estimate, see ContextWindowMeasurement.CountsOtherModel); the window is the TARGET model's window
 // from the shared resolution order, or the planned/observed window retained by the latest attempt on that
 // route model. Anything else stays
 // the original unmeasured reading.
@@ -23,7 +24,7 @@ func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, i
 	reason := ""
 	switch unmeasured.Reason {
 	case "selected_route_model_mismatch", "selected_binding_mismatch":
-		reason = "cross_model_estimate"
+		reason = seam.ContextReasonCrossModelEstimate
 	case "request_usage_unavailable":
 		reason = "previous_request_estimate"
 	case "request_in_progress":
@@ -70,6 +71,12 @@ func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, i
 			inventoryLimit, observationID = evidence.InputTokenLimit, evidence.ObservationID
 		}
 		a, used, observed := view.Attribution, *obs.Counters.InputTokens, obs.ObservedAt
+		// Whatever the gap, a count another model made is labelled as such, so the
+		// consumers replace it with the target's own next-request estimate.
+		countReason := reason
+		if !countedOnTarget(a, target) {
+			countReason = seam.ContextReasonCrossModelEstimate
+		}
 		window := budgetWindow(routeType, modelID, inventoryLimit,
 			seam.ContextWindowSourceRouteInventory, missing, a)
 		if reported > 0 {
@@ -81,7 +88,7 @@ func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, i
 			}
 		}
 		usable, reserve := attemptBudget(a, window.Tokens)
-		m := seam.ContextWindowMeasurement{Status: "estimated", Reason: reason,
+		m := seam.ContextWindowMeasurement{Status: "estimated", Reason: countReason,
 			MeasurementSource: seam.ContextMeasurementConversationEstimate, ConversationID: target.ConversationID,
 			InputTokens: &used, ConfiguredWindowTokens: a.ContextWindowTokens,
 			UsableTokens: usable, ReserveTokens: &reserve, AttemptID: a.AttemptID,
@@ -100,4 +107,15 @@ func estimateAcrossModels(ctx context.Context, reader seam.UsageContextReader, i
 		return m
 	}
 	return unmeasured
+}
+
+// countedOnTarget reports whether the attempt ran on the target's own model
+// selection, by the same identity measureAttempt uses for an exact reading.
+func countedOnTarget(a seam.UsageAttribution, target Target) bool {
+	if target.RouteModel != nil {
+		return a.SelectedRouteModel != nil && a.SelectedBinding.ModelBindingID == "" &&
+			sameRequestModel(a.SelectedRouteModel.RouteModelIntent, *target.RouteModel)
+	}
+	return target.Binding != nil && target.Binding.ModelBindingID != "" &&
+		a.SelectedBinding == *target.Binding && a.SelectedRouteModel == nil
 }

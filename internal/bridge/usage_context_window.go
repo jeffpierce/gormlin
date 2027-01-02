@@ -62,6 +62,9 @@ func measureContextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryR
 	}
 	if measurement.HasUsage() {
 		measurement = afterCompaction(ctx, deps, target, measurement)
+		if measurement.CountsOtherModel() {
+			measurement = replaceOtherModelCount(ctx, deps, target, measurement)
+		}
 	} else {
 		measurement = nextRequestEstimate(ctx, deps, target, measurement, nil)
 	}

@@ -39,6 +39,10 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 		}
 	}
 	if m.HasUsage() && m.WindowTokens != nil && *m.WindowTokens > 0 {
+		if m.CountsOtherModel() {
+			limit := contextbudget.LimitWindow(*m.WindowTokens, configured)
+			return a.replaceOtherModelCount(job, projected, m, limit), limit, observed
+		}
 		if order := a.checkpointOrder(job, m, checkpoint, "preparation"); order.Predates {
 			// The last counted request ran before this chat was compacted, so its
 			// count is the old, larger context. Count the prepared request (saved

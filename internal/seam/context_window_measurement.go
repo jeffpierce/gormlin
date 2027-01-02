@@ -55,6 +55,24 @@ func (m ContextWindowMeasurement) HasUsage() bool {
 	return m.Status == ContextStatusObserved || m.Status == ContextStatusEstimated
 }
 
+// ContextReasonCrossModelEstimate is the Reason of a conversation_estimate whose
+// input count was made by a different model, route or account than the target.
+// The guide and tool form a request carries depend on the target's window, so
+// such a count is not the target's occupancy; see CountsOtherModel.
+const ContextReasonCrossModelEstimate = "cross_model_estimate"
+
+// ContextReasonOtherModelCountReplaced is the Reason of a measurement whose
+// other-model count was replaced by the target's own estimate of its next request.
+const ContextReasonOtherModelCountReplaced = "other_model_count_replaced"
+
+// CountsOtherModel reports an estimate whose input count came from another
+// model. Its consumers (Chat meter, message preparation) replace it with the
+// target's own estimate of the next request when one can be made.
+func (m ContextWindowMeasurement) CountsOtherModel() bool {
+	return m.Status == ContextStatusEstimated && m.MeasurementSource == ContextMeasurementConversationEstimate &&
+		m.Reason == ContextReasonCrossModelEstimate
+}
+
 type ContextWindowMeasurement struct {
 	// WindowEvidence qualifies the denominator independently of input Status.
 	WindowEvidence *ContextWindowEvidence `json:"window_evidence,omitempty"`
