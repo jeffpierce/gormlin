@@ -10,16 +10,24 @@ import (
 )
 
 // runtimePath resolves one supported container runtime CLI (docker or podman)
-// to an absolute executable path. PATH is searched first; relative hits
-// (including exec.ErrDot) are rejected because a runtime must never resolve
-// against the process working directory. When PATH has no match, a finite
-// list of canonical absolute install locations for the host OS is tried with
-// exec.LookPath; there is no shell and no disk scan.
+// to an absolute executable path.
+//
+// PATH is walked entry by entry in its own order and only absolute entries are
+// consulted: a relative entry (including the empty entry, which means the
+// working directory) would resolve against the process working directory, so it
+// is skipped instead of being turned into a hit. Because the walk continues past
+// a relative entry, an earlier relative entry can never mask a later absolute
+// install of the runtime. Each absolute entry is joined with name and probed by
+// lookAbsolute, which lets exec.LookPath apply the platform's executable-suffix
+// rules (PATHEXT on Windows). When PATH yields nothing, a finite list of
+// canonical absolute install locations for the host OS is tried; there is no
+// shell and no disk scan.
 func runtimePath(name string) (string, error) {
 	if name != "docker" && name != "podman" {
 		return "", fmt.Errorf("unsupported container runtime %q: only docker and podman are supported", name)
 	}
-	if found, err := lookPathAbsolute(name); err == nil {
+	found, absolute, relative := searchPath(name)
+	if found != "" {
 		return found, nil
 	}
 	checked := canonicalRuntimePaths(name)
@@ -32,26 +40,34 @@ func runtimePath(name string) (string, error) {
 	if name == "docker" {
 		hint = "install Docker Desktop or the docker CLI, or add its directory to PATH"
 	}
-	return "", fmt.Errorf("%s not found: not on PATH (relative PATH entries are ignored) and not in %s; %s",
-		name, strings.Join(checked, ", "), hint)
+	// The message is the operator-visible cause: Refresh logs it verbatim as
+	// sandbox.container.unavailable's cause, so it names the entries that were
+	// ignored and every fixed location that was tried.
+	return "", fmt.Errorf("%s not found: searched %d absolute PATH entries (%d relative PATH entries ignored: a runtime never resolves against the working directory), not in %s; %s",
+		name, absolute, relative, strings.Join(checked, ", "), hint)
 }
 
-// lookPathAbsolute searches PATH and rejects anything that is not an absolute
-// path, including the exec.ErrDot case for a relative PATH entry.
-func lookPathAbsolute(name string) (string, error) {
-	found, err := exec.LookPath(name)
-	if err != nil {
-		return "", err
+// searchPath walks PATH in order and returns the first absolute executable for
+// name, plus how many absolute entries were searched and how many relative ones
+// were skipped. A relative entry is never probed, so it cannot claim the hit.
+func searchPath(name string) (found string, absolute, relative int) {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			// Includes "" (the working directory) and any relative directory.
+			relative++
+			continue
+		}
+		absolute++
+		if path, ok := lookAbsolute(filepath.Join(dir, name)); ok {
+			return path, absolute, relative
+		}
 	}
-	if !filepath.IsAbs(found) {
-		return "", fmt.Errorf("%w: %s resolved to relative path %q", exec.ErrDot, name, found)
-	}
-	return filepath.Clean(found), nil
+	return "", absolute, relative
 }
 
-// lookAbsolute checks one canonical candidate path. Non-absolute candidates
-// are skipped: an unset or relative environment root must never resolve
-// against the working directory.
+// lookAbsolute checks one absolute candidate path. Non-absolute candidates are
+// skipped: an unset or relative environment root must never resolve against the
+// working directory.
 func lookAbsolute(candidate string) (string, bool) {
 	if !filepath.IsAbs(candidate) {
 		return "", false
