@@ -45,11 +45,25 @@ func (a *Authority) guardSecurityEdit(ctx context.Context, cmd seam.ConfigApplyC
 	if err != nil {
 		return err
 	}
+	// A change prepared from an older section is refused before the operator is
+	// asked: the card would list what the stale section undoes, not the edit.
+	if problem := securityBaseProblem(cmd, current.Config.Security); problem != "" {
+		a.log.Info("security edit refused", "module", "config", "receipt", true, "source", cmd.Source,
+			"command_id", cmd.CommandID, "revision", current.Revision, "cause", problem)
+		return configError(seam.CodeConfigConflict, "security_base_stale", problem)
+	}
 	summary := SecurityEditSummary(current.Config.Security, *cmd.Patch.Security)
 	if err := guard(ctx, "Source "+cmd.Source+" wants to change security settings.\n"+summary); err != nil {
 		a.log.Info("security edit declined", "module", "config", "receipt", true, "source", cmd.Source,
 			"command_id", cmd.CommandID, "cause", err.Error())
 		return configError(seam.CodeConfigInvalid, "security_edit_declined", "The security change was not approved: "+err.Error())
+	}
+	if recheck := securityRecheck(ctx); recheck != nil {
+		if err := recheck(ctx); err != nil {
+			a.log.Info("security edit refused after approval", "module", "config", "receipt", true, "source", cmd.Source,
+				"command_id", cmd.CommandID, "cause", err.Error())
+			return configError(seam.CodeConfigInvalid, "security_edit_recheck_failed", "The security change was approved but could not be applied: "+err.Error())
+		}
 	}
 	a.log.Info("security edit approved", "module", "config", "receipt", true, "source", cmd.Source, "command_id", cmd.CommandID)
 	return nil
@@ -73,7 +87,8 @@ func (a *Authority) logSecurityApplied(fresh *PreparedControlChange) {
 }
 
 // SecurityEditSummary lists what a replacement of the section would change,
-// bounded so a large table still fits on a card.
+// bounded so a large rule table still fits on a card. Changed sandbox rows are
+// always listed in full.
 func SecurityEditSummary(before, after seam.SecurityConfig) string {
 	var lines []string
 	index := func(rules []seam.PermissionRule) map[string]seam.PermissionLevel {
@@ -99,19 +114,20 @@ func SecurityEditSummary(before, after seam.SecurityConfig) string {
 			lines = append(lines, fmt.Sprintf("- rule %s (%s)", SecurityRuleKey(rule), rule.Level))
 		}
 	}
-	if fmt.Sprint(before.Sandboxes) != fmt.Sprint(after.Sandboxes) {
-		lines = append(lines, fmt.Sprintf("sandboxes: %d => %d entries, changed", len(before.Sandboxes), len(after.Sandboxes)))
-	}
 	if fmt.Sprint(before.Egress) != fmt.Sprint(after.Egress) {
 		lines = append(lines, fmt.Sprintf("egress: %d => %d entries, changed", len(before.Egress), len(after.Egress)))
 	}
-	if len(lines) == 0 {
-		return "No effective change."
-	}
+	// Rule and egress lines stay bounded so a large table fits on a card. The
+	// changed sandbox rows are never cut: the operator must see every agent
+	// whose confinement the change touches.
 	const maxLines = 12
 	if len(lines) > maxLines {
 		extra := len(lines) - maxLines
 		lines = append(lines[:maxLines], fmt.Sprintf("... and %d more changes", extra))
+	}
+	lines = append(lines, sandboxChangeLines(before.Sandboxes, after.Sandboxes)...)
+	if len(lines) == 0 {
+		return "No effective change."
 	}
 	return strings.Join(lines, "\n")
 }

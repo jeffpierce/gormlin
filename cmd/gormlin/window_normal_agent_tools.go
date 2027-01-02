@@ -42,6 +42,7 @@ func (w *windowStartup) registerConversationTools(d windowDeps, authority *messa
 	w.registry.MustMountFamily(tools.AgentsFamily, tools.Member{Prefix: "conversation_", Only: []string{"list", "archived", "archive", "unarchive", "delete"},
 		Fields: []string{"conversation_id", "cursor"}, Def: toolsconversations.Definition(), Handler: conversationHandler})
 	w.registry.MustMountFamily(tools.AgentsFamily, toolsconversations.SetModelMember(w.store, routeModelChoiceReader(d.configAuthority, w.providers.ModelDiscovery), questions))
+	w.registry.MustMountFamily(tools.AgentsFamily, toolsstandingagent.SandboxMember(palace, d.configAuthority))
 	w.registry.MustMountFamily(tools.AgentsFamily, toolsconversations.MessageMainMember(w.ctx, w.store, alerts, w.log))
 	w.registry.RegisterRich(toolsnotify.Definition(), toolsnotify.Handler(toolsnotify.Config{Lifetime: w.ctx, Alerts: alerts, Log: w.log}))
 	if teamsToolReleased {

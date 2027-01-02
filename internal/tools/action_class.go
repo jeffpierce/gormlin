@@ -87,7 +87,9 @@ var actionClassTable = map[ActionKey]ActionClassName{
 	{"agents", "schedule_list"}: ActionRead, {"agents", "schedule_create"}: ActionExternal, {"agents", "schedule_update"}: ActionExternal,
 	{"agents", "schedule_pause_all"}: ActionExternal, {"agents", "schedule_resume_all"}: ActionExternal, {"agents", "schedule_delete"}: ActionExternal,
 	{"agents", "message_main"}: ActionExternal,
-	{"agents", "list"}:         ActionRead, {"agents", "get"}: ActionRead, {"agents", "retired"}: ActionRead,
+	// Reading an agent's sandbox is a read; changing it changes Security settings, like agents save/retire.
+	{"agents", "sandbox_get"}: ActionRead, {"agents", "sandbox_set"}: ActionExternal,
+	{"agents", "list"}: ActionRead, {"agents", "get"}: ActionRead, {"agents", "retired"}: ActionRead,
 	{"agents", "save"}: ActionExternal, {"agents", "retire"}: ActionExternal, {"agents", "restore"}: ActionExternal,
 	{"artifact", "create"}: ActionExternal, {"artifact", "update"}: ActionExternal, {"artifact", "get"}: ActionRead, {"artifact", "list"}: ActionRead,
 	{"jobs", "worker_query"}: ActionRead, {"jobs", "worker_read"}: ActionRead,
