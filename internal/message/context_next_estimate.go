@@ -19,11 +19,10 @@ func (a *Authority) EstimateNextRequest(ctx context.Context, target seam.Context
 	return a.estimateNext(ctx, target, nil)
 }
 
-// estimateNext is EstimateNextRequest. When counted is not nil it receives the
-// projected request the estimate counted, so a caller sizing the same request
-// for another window (StartWindows) re-selects the guide form without reading
-// the transcript again.
-func (a *Authority) estimateNext(ctx context.Context, target seam.ContextWindowTarget, counted *seam.DispatchRequest) (seam.ContextRequestEstimate, error) {
+// estimateNext also gives StartWindows the projected body and advertised
+// catalog separately so it can resize the guide and predict tool delivery
+// for each listed route without reading the transcript again.
+func (a *Authority) estimateNext(ctx context.Context, target seam.ContextWindowTarget, counted *startSize) (seam.ContextRequestEstimate, error) {
 	fail := func(reason seam.ContextRequestEstimateReason) (seam.ContextRequestEstimate, error) {
 		if err := ctx.Err(); err != nil {
 			return seam.ContextRequestEstimate{}, err
@@ -182,9 +181,10 @@ func (a *Authority) estimateNext(ctx context.Context, target seam.ContextWindowT
 	// same choice the adapter makes from the window preparation budgeted (an
 	// observed smaller runner can still pick a shorter form there).
 	_, guide := provider.StandingInstructionsForWindow(projected, provider.StandingGuideWindow(projected))
-	tools, body := seam.EstimateToolDefinitionTokens(defs), contextplan.Estimate(projected)
+	catalog, body := seam.EstimateToolDefinitionTokens(defs), contextplan.Estimate(projected)
+	tools := estimatedToolTokens(binding.RouteTypeID, mode, catalog, window)
 	if counted != nil {
-		*counted = projected
+		*counted = startSize{tokens: body, catalog: catalog, request: projected}
 	}
 	out := seam.ContextRequestEstimate{InputTokens: body + tools, ToolTokens: tools, HistoryEntries: len(projected.History.Entries),
 		Coordinate: conversation, ConfigRevision: revision, ExecutionMode: mode}
@@ -194,6 +194,8 @@ func (a *Authority) estimateNext(ctx context.Context, target seam.ContextWindowT
 	a.logWith("", "").Debug("message: next-request estimate parts", "decision_point", "next_request_estimate",
 		"conversation_id", conversation.ConversationID, "conversation_head_id", conversation.HeadID, "generation", conversation.Generation,
 		"config_revision", revision.String(), "execution_mode", mode, "checkpoint_id", out.CheckpointID, "checkpoint_skip_cause", checkpointCause,
+		"route_type_id", binding.RouteTypeID, "vendor_model_id", binding.VendorModelID,
+		"host_tool_catalog_tokens", catalog, "host_tools_predicted_withheld", tools < catalog,
 		"body_tokens", body, "tool_tokens", tools, "history_entries", out.HistoryEntries, "canonical_entries", len(canonical.Entries),
 		"summary_bytes", len(projected.ContextSummary), "instructions_bytes", guide.StandingBytes,
 		"keyframe_bytes", len(projected.Keyframe), "skills_index_bytes", len(projected.SkillsIndex),

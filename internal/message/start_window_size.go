@@ -5,9 +5,9 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// at is the counted request's size on a window of the given tokens, and the
+// at is the body size (before tools) on a window of the given tokens, and the
 // tokens the guide form that window selects added to (or took from) the count.
-// Only the standing text differs between models, so this equals counting the
+// Only the standing text is resized here, so this equals counting the
 // request again on that window to within the one token the bytes-to-tokens
 // rounding can move. A window of 0 (unknown) leaves the count as it is.
 func (s startSize) at(window int64) (tokens, adjust int64) {
