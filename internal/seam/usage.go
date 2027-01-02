@@ -111,6 +111,9 @@ const (
 )
 
 type UsageEffect struct {
+	// GuideTokens estimates the built-in guide in the encoded body. Zero
+	// records a known omission; nil means the encoder provided no evidence.
+	GuideTokens         *int64                `json:"guide_tokens,omitempty"`
 	ProviderSession     *ProviderSession      `json:"provider_session"`
 	NativeContinuation  *ContinuationDecision `json:"native_continuation,omitempty"`
 	ObservedDestination ObservedDestination   `json:"observed_destination,omitempty"`

@@ -80,6 +80,7 @@ type UsageAttemptView struct {
 	Coverage            string                        `json:"coverage"`
 	Reason              string                        `json:"reason"`
 	StopReason          StopReason                    `json:"stop_reason,omitempty"`
+	GuideTokens         *int64                        `json:"guide_tokens,omitempty"`
 	ObservedDestination ObservedDestination           `json:"observed_destination,omitempty"`
 	Counters            UsageCounters                 `json:"counters"`
 	EvidenceCount       int                           `json:"evidence_count"`

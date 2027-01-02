@@ -14,9 +14,7 @@ import (
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
-// guideAutoUsage is the usage log as Auto's cost choice reads it: one short
-// conversation whose last completed request ran on the large model carrying
-// the full operating guide.
+// Keep the account sample fixed while changing the conversation's last row.
 type guideAutoUsage struct {
 	history []seam.UsageAttemptView
 	account []seam.UsageAttemptView
@@ -45,14 +43,8 @@ func (q guideAutoQuote) Quote(_ context.Context, view seam.UsageAttemptView) (se
 	return seam.PricingEstimate{Amount: &amount}, ""
 }
 
-// Auto's candidate fit check passes every candidate the conversation's last
-// historical request size. When that request ran on the large model carrying
-// the full operating guide, its size is the full-guide request; the same
-// check then drops a 4,096-token runner whose own request would carry the
-// prefix guide and fit comfortably, so the cheaper runner leaves the price
-// comparison before Auto can choose it. The sizes here come from the
-// production pieces (candidateWindows, PickPriced, routecost.Estimator and the
-// contextplan projection with withStandingWindow), not hand-picked numbers.
+// Price both models on the same historical input. For fit only, replace the
+// guide the encoder actually recorded with the candidate's own contribution.
 func TestAutoCandidateWindowsCountsRunnerGuidePrefixNotOldFullGuide(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -110,8 +102,8 @@ func TestAutoCandidateWindowsCountsRunnerGuidePrefixNotOldFullGuide(t *testing.T
 	}
 	// The last historical request ran on the large model, which carries the
 	// whole operating guide; its production estimate is the usage log's input.
-	oldFullGuideTokens := contextplan.Estimate(withStandingWindow(
-		seam.DispatchRequest{Command: cmd, Binding: bindingFor(bigModel), History: history}, bigWindow))
+	source := withStandingWindow(seam.DispatchRequest{Command: cmd, Binding: bindingFor(bigModel), History: history}, bigWindow)
+	oldFullGuideTokens := contextplan.Estimate(source)
 	// The runner's own request carries the prefix guide for its 4,096-token
 	// window; this is the size preparation would count for that candidate.
 	runnerProjected := contextplan.Estimate(withStandingWindow(
@@ -120,15 +112,21 @@ func TestAutoCandidateWindowsCountsRunnerGuidePrefixNotOldFullGuide(t *testing.T
 	runnerBudget := policy.ForWindow(runnerWindow)
 
 	replyTokens := int64(24)
-	attempt := seam.UsageAttemptView{
+	limit := bigWindow
+	row := seam.UsageAttemptView{
 		Attribution: seam.UsageAttribution{
-			ConversationID: cmd.ConversationID, AttemptID: "attempt-old-full-guide",
+			ConversationID: cmd.ConversationID, AttemptID: "attempt-old-guide", OperationID: "operation-old-guide",
 			SelectedRouteModel: &seam.RouteModelCoordinate{RouteModelIntent: member(bigModel, 1).Route, ObservationAt: at},
-			AdmittedAt:         at,
+			SelectedBinding:    source.Binding, AdmittedAt: at,
+			Metadata:    seam.UsageBindingMetadata{VendorID: "anthropic", BillingLaneID: string(autoRoute.BillingLaneID), IntendedClass: "api"},
+			ModelWindow: &seam.UsageModelWindow{VendorModelID: bigModel, InputTokenLimit: bigWindow, ObservationID: "inventory", ObservedAt: &at},
 		},
-		Outcome: string(seam.OutcomeCompleted), EffectAt: &at, DispatchedAt: &at, FinishedAt: &at,
 		Counters: seam.UsageCounters{InputTokens: &oldFullGuideTokens, OutputTokens: &replyTokens},
+		LastObservation: &seam.UsageObservation{ContextWindow: &seam.ContextWindowEvidence{
+			PlannedTokens: &limit, DecisionSource: seam.ContextWindowDecisionTrained}},
 	}
+	attempt := persistedGuideRow(t, a.log, row, source, true)
+	short := persistedGuideRow(t, a.log, row, withStandingWindow(source, runnerWindow), true)
 	pick := func(t *testing.T, last seam.UsageAttemptView, input seam.Content) routing.Decision {
 		t.Helper()
 		quoted := map[string]int64{}
@@ -187,7 +185,7 @@ func TestAutoCandidateWindowsCountsRunnerGuidePrefixNotOldFullGuide(t *testing.T
 			decision.Chosen, runnerWindow, report.CandidatesText())
 	}
 	adjust := runner.GuideAdjustTokens
-	// Standing and whole-request bytes round independently (at most one token).
+	// Guide and whole-request bytes round independently (at most one token).
 	if diff := oldFullGuideTokens + adjust - runnerProjected; diff < -1 || diff > 1 || report.Candidates[0].GuideAdjustTokens != 0 {
 		t.Fatalf("expected only the runner's guide delta: %s", report.CandidatesText())
 	}
@@ -199,8 +197,21 @@ func TestAutoCandidateWindowsCountsRunnerGuidePrefixNotOldFullGuide(t *testing.T
 			t.Fatalf("pending pressure lost: %+v", c)
 		}
 	})
-	t.Run("retained small window beats refreshed large inventory", func(t *testing.T) {
-		last := attempt
+	t.Run("restoring the full guide alone forces compaction", func(t *testing.T) {
+		threshold, ok := policy.AutoSummarizeFrom(policy.ForWindow(report.Candidates[0].WindowTokens))
+		if !ok {
+			t.Fatal("missing large window threshold")
+		}
+		last := short // Both recorded windows are large; the encoded guide was short.
+		prefix := threshold - replyTokens - routecost.PendingFromContent(cmd.Input).Tokens - 1
+		last.Counters.InputTokens = &prefix
+		d := pick(t, last, cmd.Input)
+		if c := d.Cost.Candidates[0]; c.GuideAdjustTokens != -adjust || c.Dropped != routing.DroppedWouldForceCompaction {
+			t.Fatalf("full guide pressure lost: %+v", c)
+		}
+	})
+	t.Run("short guide with retained small window and refreshed large inventory", func(t *testing.T) {
+		last := short
 		last.Attribution.ModelWindow = &seam.UsageModelWindow{VendorModelID: bigModel, InputTokenLimit: runnerWindow,
 			ObservationID: "retained", ObservedAt: &at}
 		d := pick(t, last, cmd.Input)
@@ -212,7 +223,7 @@ func TestAutoCandidateWindowsCountsRunnerGuidePrefixNotOldFullGuide(t *testing.T
 		}
 	})
 	t.Run("historical configured cap survives a settings change", func(t *testing.T) {
-		last := attempt
+		last := short
 		limit := runnerWindow
 		last.Attribution.ContextWindowTokens = &limit
 		d := pick(t, last, cmd.Input)
@@ -220,8 +231,8 @@ func TestAutoCandidateWindowsCountsRunnerGuidePrefixNotOldFullGuide(t *testing.T
 			t.Fatalf("lost the historical cap: %+v", c)
 		}
 	})
-	t.Run("request window beats retained large inventory", func(t *testing.T) {
-		last := attempt
+	t.Run("short guide with request cap and retained large inventory", func(t *testing.T) {
+		last := short
 		last.Attribution.ModelWindow = &seam.UsageModelWindow{VendorModelID: bigModel, InputTokenLimit: bigWindow,
 			ObservationID: "retained", ObservedAt: &at}
 		limit := runnerWindow
@@ -232,18 +243,46 @@ func TestAutoCandidateWindowsCountsRunnerGuidePrefixNotOldFullGuide(t *testing.T
 			t.Fatalf("lost the request-specific window: %+v", c)
 		}
 	})
-	t.Run("unknown source never invents a discount", func(t *testing.T) {
-		read := a.readModelWindow
-		defer func() { a.readModelWindow = read }()
-		a.readModelWindow = func(ctx context.Context, route seam.RouteModelCoordinate) (*seam.UsageModelWindow, string) {
-			if route.VendorModelID == bigModel {
-				return nil, "route_inventory_stale"
-			}
-			return read(ctx, route)
+	t.Run("no delivered guide is distinct from unknown", func(t *testing.T) {
+		last := persistedGuideRow(t, a.log, row, withStandingWindow(source, 1024), true)
+		d := pick(t, last, cmd.Input)
+		if last.GuideTokens == nil || *last.GuideTokens != 0 || d.Cost.Candidates[runnerMember].GuideAdjustTokens <= 0 ||
+			d.Cost.Candidates[0].GuideAdjustTokens != *attempt.GuideTokens {
+			t.Fatalf("guide omitted at source must be added at the target: %s", d.Cost.CandidatesText())
 		}
-		d := pick(t, attempt, cmd.Input)
+	})
+	t.Run("unknown source never invents a discount", func(t *testing.T) {
+		last := attempt
+		last.GuideTokens, last.Attribution.ModelWindow, last.LastObservation = nil, nil, nil
+		d := pick(t, last, cmd.Input)
 		if c := d.Cost.Candidates[runnerMember]; c.GuideAdjustTokens != 0 || c.Dropped != routing.DroppedWouldForceCompaction {
 			t.Fatalf("no evidence of a full guide: %+v", c)
+		}
+	})
+	// Same counted request, inventory and plan as the positive case. The
+	// legacy encoder supplied no guide evidence; neither window proves it.
+	t.Run("legacy row records a window but not the delivered guide", func(t *testing.T) {
+		last := persistedGuideRow(t, a.log, row, source, false)
+		if last.GuideTokens != nil || last.Attribution.ModelWindow == nil || last.LastObservation == nil || last.LastObservation.ContextWindow == nil {
+			t.Fatalf("expected both window receipts but no guide evidence")
+		}
+		d := pick(t, last, cmd.Input)
+		c := d.Cost.Candidates[runnerMember]
+		t.Logf("legacy: chosen=%d; %s", d.Chosen, d.Cost.CandidatesText())
+		if c.GuideAdjustTokens != 0 {
+			t.Fatalf("legacy row with no recorded guide was discounted %d tokens as an unproven full guide, so Auto chose member %d: %+v",
+				c.GuideAdjustTokens, d.Chosen, c)
+		}
+		if c.Dropped != routing.DroppedWouldForceCompaction {
+			t.Fatalf("legacy row's %d-token request must keep the %d-token runner out as %q even though the source window is recorded; dropped=%q: %s",
+				oldSize, runnerWindow, routing.DroppedWouldForceCompaction, c.Dropped, d.Cost.CandidatesText())
+		}
+		if d.Chosen != 0 {
+			t.Fatalf("Auto chose member %d on a guide discount no recorded evidence supports; without delivered-guide evidence the large model must be chosen: %s",
+				d.Chosen, d.Cost.CandidatesText())
+		}
+		if large := d.Cost.Candidates[0]; large.Dropped != "" || large.GuideAdjustTokens != 0 {
+			t.Fatalf("large model's own candidate changed: %+v", large)
 		}
 	})
 	t.Run("unknown target stays in the comparison", func(t *testing.T) {

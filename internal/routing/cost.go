@@ -61,9 +61,9 @@ type CandidateCost struct {
 // CostInputs are the facts every candidate's cost is computed from, each
 // from one authority (internal/routecost).
 type CostInputs struct {
-	// The conversation request behind PrefixTokens. Used only for projecting
-	// the guide at a candidate's window, never to change the quoted input.
-	PrefixRequest *PrefixRequest `json:"-"`
+	// Guide contribution recorded by the encoder of this exact prefix.
+	// Window projection only, never part of the price. Nil means unknown.
+	PrefixGuideTokens *int64 `json:"-"`
 	// PrefixTokens is the conversation's last request's whole input (cache
 	// reads and writes included); NewInputTokens what joins it uncached (that
 	// request's reply); ExpectedOutput the output expected for this request.

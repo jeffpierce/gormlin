@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/jeffpierce/gormlin/internal/contextbudget"
 	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
@@ -49,32 +48,6 @@ func resolveModelWindow(ctx context.Context, reader seam.UsageContextReader, inv
 func earlierRequest(previous, latest seam.UsageAttribution) bool {
 	before, _ := seam.ContextAttemptBefore(previous, latest)
 	return before
-}
-
-// RecordedGuideWindow estimates the guide window from this request alone,
-// before any inventory refresh. A runner can shorten the guide further than
-// the admission budget, but cannot enlarge it. Zero means neither was recorded.
-func RecordedGuideWindow(view *seam.UsageAttemptView) (int64, string) {
-	a := view.Attribution
-	route := a.SelectedRouteModel
-	if route == nil {
-		return 0, ""
-	}
-	var tokens int64
-	var source string
-	consider := func(n int64, basis string) {
-		w := budgetWindow(route.RouteTypeID, route.VendorModelID, n, basis, "", a)
-		if effective := contextbudget.LimitWindow(w.Tokens, a.ContextWindowTokens); tokens == 0 || effective <= tokens {
-			tokens, source = effective, w.Source
-		}
-	}
-	if retained := retainedWindow(a); retained != nil {
-		consider(retained.window.InputTokenLimit, seam.ContextWindowSourceRouteInventory)
-	}
-	if reported := requestWindowFacts(view.LastObservation); reported.window > 0 {
-		consider(reported.window, reported.source)
-	}
-	return tokens, source
 }
 
 func retainedWindow(a seam.UsageAttribution) *windowEvidence {

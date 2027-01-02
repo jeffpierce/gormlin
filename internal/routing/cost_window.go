@@ -3,8 +3,6 @@ package routing
 import (
 	"context"
 	"strconv"
-
-	"github.com/jeffpierce/gormlin/internal/seam"
 )
 
 // DroppedWouldForceCompaction is why a candidate left the price comparison:
@@ -31,16 +29,6 @@ type CandidateWindow struct {
 	Unknown           string
 	Forces            bool
 	GuideAdjustTokens int64
-}
-
-// PrefixRequest is the source window recorded with the conversation's last
-// counted input, or the exact selection and settings for an inventory lookup.
-type PrefixRequest struct {
-	Route           *seam.RouteModelCoordinate
-	Configured      *int64
-	FullInputWindow bool
-	WindowTokens    int64
-	WindowSource    string
 }
 
 // WindowSource resolves member's window and projects the input for it.

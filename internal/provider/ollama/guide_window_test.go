@@ -3,6 +3,7 @@ package ollama
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -100,6 +101,34 @@ func TestGuideFitsSmallOllamaWindow(t *testing.T) {
 					tokens, window, window/guideWindowShare)
 			}
 		})
+	}
+}
+
+// Stop at the effect marker, after both the preflight and the final encode.
+type guideEffect struct {
+	seam.UsageObserver
+	tokens int64
+	stop   error
+}
+
+func (e *guideEffect) RecordEncodedGuide(n int64)                           { e.tokens = n }
+func (e *guideEffect) BeforeEffect(context.Context, seam.UsageEffect) error { return e.stop }
+
+func TestGuideEffectRecordsLoadedRunnerNotPreflight(t *testing.T) {
+	adapter, req := guideWindowAdapter(t, guideWindowTrained, guideWindowSmall)
+	req.ContextBudget = &seam.DispatchContextBudget{WindowTokens: guideWindowTrained}
+	_, standing := encodeStandingInstruction(t, adapter, req)
+	guide := guidePortion(standing)
+	if guide == "" || guide == guidePortion(provider.RequestStandingInstructions(req)) {
+		t.Fatal("expected the loaded runner to shorten the guide")
+	}
+	observer := &guideEffect{stop: errors.New("stop at effect")}
+	req.UsageObserver = observer
+	if _, err := adapter.Dispatch(context.Background(), req, &ollamaTestSink{}); !errors.Is(err, observer.stop) {
+		t.Fatalf("expected effect marker: %v", err)
+	}
+	if want := contextplan.EstimateBytes(len(guide) + len(standingGuideSeparator)); observer.tokens != want {
+		t.Fatalf("recorded %d tokens; encoded guide alone is %d", observer.tokens, want)
 	}
 }
 
