@@ -286,10 +286,13 @@ await withApp(run, mock, async (ui) => {
       compaction_events: compactions.map((r) => r.msg) });
 
   const delta = meterBefore.inputTokens !== null && typeof decision?.input_tokens === 'number' ? meterBefore.inputTokens - decision.input_tokens : null;
-  check('the Chat meter before send counts at least the request preparation then counted',
-    delta !== null && delta >= -200,
-    { meter_before_send: meterBefore.inputTokens, preparation_input_tokens: decision?.input_tokens, delta,
-      note: 'a positive delta is the tool catalog the meter counts and the small-window adapter withholds' });
+  const meterFits = meterBefore.inputTokens !== null && meterBefore.usableTokens !== null &&
+    meterBefore.inputTokens > 0 && meterBefore.inputTokens <= meterBefore.usableTokens;
+  check('the Chat meter before send agrees with the request preparation count and fits the usable budget',
+    delta !== null && Math.abs(delta) <= 200 && meterFits,
+    { meter_before_send: meterBefore.inputTokens, usable_tokens: meterBefore.usableTokens,
+      preparation_input_tokens: decision?.input_tokens, delta, absolute_delta: delta === null ? null : Math.abs(delta),
+      meter_fits: meterFits });
 
   check(`the request encoded for the ${smallWindowText}-token runner carries the guide prefix, not the whole guide, and holds no tools`,
     smallChat !== undefined && smallGuide.startsGuidePrefix && !smallGuide.containsGuideHeading && !smallGuide.containsFullGuide &&
