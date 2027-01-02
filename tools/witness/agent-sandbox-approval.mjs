@@ -1,9 +1,13 @@
 // Real agents tool (sandbox_get / sandbox_set) approval card in a hosted Linux
 // profile, called from the hosted Docker scenario after Admin saved
 // agent:prime:main => container alpine:3.21, restarted in Full, Chat open idle.
+// The card is the exact-effect approval (askuser.WaitExact, frontend
+// AskUserDialog's `exact` branch): a security title of its own, the complete
+// change text in the card's one exact block (pre.askUserDialog__url), and only
+// "Approve this action" / "Deny" — no option list, no typed answer.
 // Getter proves the row; setting os asks with agent, prior image and host
-// change; Deny changes nothing (settings.json + fresh getter); Allow applies
-// and reads back os; restore container alpine:3.21 is explicitly allowed too.
+// change; Deny changes nothing (settings.json + fresh getter); Approve applies
+// and reads back os; restore container alpine:3.21 is explicitly approved too.
 // Every tool answer is counted new in the mock log, never stale.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,9 +70,19 @@ export async function sandboxApproval(ctx) {
   const cardsShown = () => ctx.page.evaluate(() => window.sandboxApprovalCardsShown());
   const allCards = ctx.page.locator('.askUserDialog');
   const card = allCards.last(); // the newest dialog; a strict locator would fail on two
+  // The exact-effect card: heading in .gormlin-modal-title, complete change in its one
+  // exact block, answers only through the Approve/Deny buttons it renders.
+  const exactBlock = () => card.locator('pre.askUserDialog__url').first();
+  const cardTitle = () => card.locator('.gormlin-modal-title').first().innerText().catch(() => '');
+  const cardExact = async () => (((await exactBlock().count().catch(() => 0)) > 0)
+    ? (await exactBlock().innerText().catch(() => '')).trim() : '');
+  const buttonCount = (name) => card.getByRole('button', { name, exact: true }).count().catch(() => -1);
+  const choiceCount = () => card.locator('fieldset.askUserDialog__choices').count().catch(() => -1);
+  const inputCount = () => card.locator('input[type="radio"], input[type="checkbox"]').count().catch(() => -1);
+  const readCard = async () => ({ title: await cardTitle(), exactText: await cardExact(),
+    text: await card.innerText().catch(() => '') });
   const answerCard = async (label) => {
-    await card.locator('label', { hasText: label }).first().click();
-    await card.getByRole('button', { name: 'Send answer', exact: true }).click();
+    await card.getByRole('button', { name: label, exact: true }).click();
   };
 
   // A getter: one agents sandbox_get call, wait for its new answer and the turn's end.
@@ -92,8 +106,11 @@ export async function sandboxApproval(ctx) {
     let cardSeen = true;
     await untilTrue(async () => (await cardsShown()) > cardsBefore && await card.isVisible(),
       60000, `${label}: the Ask card appeared`).catch(() => { cardSeen = false; });
-    const text = cardSeen ? await card.innerText() : '';
-    return { beforeAnswers, doneBefore, cardsBefore, mark, cardSeen, text };
+    // The exact block is filled by the same render; wait for its text so a card read is never half a card.
+    if (cardSeen) await untilTrue(async () => (await cardExact()) !== '', 15000,
+      `${label}: the complete change text appeared`).catch(() => {});
+    const shown = cardSeen ? await readCard() : { title: '', exactText: '', text: '' };
+    return { beforeAnswers, doneBefore, cardsBefore, mark, cardSeen, ...shown };
   };
   // After the operator answers: wait for the new tool answer and the turn's end.
   const finishSetter = async (pending, label) => {
@@ -103,7 +120,6 @@ export async function sandboxApproval(ctx) {
       30000, `${label}: the turn ended`).catch(() => {});
     return { got, answer: got ? answers().slice(pending.beforeAnswers)[0] : '' };
   };
-  const optionCount = async (label) => card.locator('label', { hasText: label }).count().catch(() => 0);
   // Preconditions: the Admin-saved row is on disk, Chat is open at Full tier and idle.
   const initialRows = storedRows();
   const tierFull = await ctx.page.getByRole('button', { name: /^Permission tier: Full/ }).isVisible().catch(() => false);
@@ -141,22 +157,35 @@ export async function sandboxApproval(ctx) {
   // 2. Ask for os: the card must name the agent, the prior image and the host change; Deny it.
   const osRequest = { action: 'sandbox_set', standing_agent_id: AGENT, sandbox_mode: 'os' };
   const denyAsk = await sendSetter('os deny card', osRequest);
-  const denyAllowOptions = await optionCount('Allow this change');
-  const denyOptions = await optionCount('Deny');
+  const denyApprovals = await buttonCount('Approve this action');
+  const denyDenies = await buttonCount('Deny');
+  const denyChoices = await choiceCount();
+  const denyInputs = await inputCount();
+  const denyTyped = await buttonCount('Type your own');
   stage('os-card-deny', {
     card_shown: denyAsk.cardSeen,
+    card_title: denyAsk.title,
+    card_details: denyAsk.exactText,
     card_text: denyAsk.text,
-    allow_option: denyAllowOptions,
-    deny_option: denyOptions,
+    approve_button: denyApprovals,
+    deny_button: denyDenies,
+    choice_sets: denyChoices,
+    choice_inputs: denyInputs,
+    typed_button: denyTyped,
   }, {
     'the Ask card appeared for sandbox_set os': denyAsk.cardSeen,
+    'the card carries a security title of its own, not the change rows': denyAsk.title.trim().length > 0
+      && /security/i.test(denyAsk.title) && !denyAsk.title.includes('=>'),
     'the card names the agent': denyAsk.text.includes(AGENT),
-    'the card shows the prior container image alpine:3.21 as the before side': isContainer(sides(denyAsk.text)?.from),
-    'the card states the proposed change as the host OS sandbox, unconfined at Full access': isHostOs(sides(denyAsk.text)?.to),
+    'the complete change sits in the card exact block, not in the title': denyAsk.exactText.length > 0
+      && denyAsk.exactText.includes(AGENT) && oneChange(denyAsk.exactText),
+    'the exact block shows the prior container image alpine:3.21 as the before side': isContainer(sides(denyAsk.exactText)?.from),
+    'the exact block states the proposed change as the host OS sandbox, unconfined at Full access': isHostOs(sides(denyAsk.exactText)?.to),
     'the card names the agents-tool source and the security settings': denyAsk.text.includes('agents-tool') && /security/i.test(denyAsk.text),
     'the card lists exactly one changed row': oneChange(denyAsk.text),
-    'the card offers Allow this change and Deny': denyAllowOptions > 0 && denyOptions > 0,
-    'the card lists no unrelated rule or egress change': !/(?:^|\n)[+~-] rule /.test(denyAsk.text) && !denyAsk.text.includes('egress:'),
+    'the card offers Approve this action and Deny': denyApprovals > 0 && denyDenies > 0,
+    'nothing else answers it: no option list, no choice input, no typed answer': denyChoices === 0 && denyInputs === 0 && denyTyped === 0,
+    'the exact block lists no unrelated rule or egress change': !/(?:^|\n)[+~-] rule /.test(denyAsk.exactText) && !denyAsk.exactText.includes('egress:'),
   });
   await ctx.shot('approval-os-deny-card');
   await answerCard('Deny');
@@ -200,19 +229,22 @@ export async function sandboxApproval(ctx) {
   });
   // 3. The same request, allowed: os is applied, read back and stored.
   const allowAsk = await sendSetter('os allow card', osRequest);
-  const allowOptions = await optionCount('Allow this change');
+  const allowApprovals = await buttonCount('Approve this action');
   stage('os-card-allow', {
     card_shown: allowAsk.cardSeen,
-    card_text: allowAsk.text,
-    allow_option: allowOptions,
+    card_title: allowAsk.title,
+    card_details: allowAsk.exactText,
+    approve_button: allowApprovals,
   }, {
     'the same request raised a new Ask card': allowAsk.cardSeen && (await cardsShown()) > allowAsk.cardsBefore,
     'the card still names the agent, the prior container image and the proposed host OS change': allowAsk.text.includes(AGENT)
-      && isContainer(sides(allowAsk.text)?.from) && isHostOs(sides(allowAsk.text)?.to) && oneChange(allowAsk.text),
-    'the card offers Allow this change': allowOptions > 0,
+      && isContainer(sides(allowAsk.exactText)?.from) && isHostOs(sides(allowAsk.exactText)?.to) && oneChange(allowAsk.exactText),
+    'the operator reads the identical exact change text as the declined card': allowAsk.exactText.length > 0
+      && allowAsk.exactText === denyAsk.exactText,
+    'the card offers Approve this action': allowApprovals > 0,
   });
   await ctx.shot('approval-os-allow-card');
-  await answerCard('Allow this change');
+  await answerCard('Approve this action');
   const allowDone = await finishSetter(allowAsk, 'os allow');
   const osRead = parseJson(allowDone.answer || '');
   const osLogs = ctx.log.after(allowAsk.mark);
@@ -257,19 +289,20 @@ export async function sandboxApproval(ctx) {
   // 4. Restore container alpine:3.21 under its own explicit Allow.
   const restoreRequest = { action: 'sandbox_set', standing_agent_id: AGENT, sandbox_mode: 'container', sandbox_image: IMAGE };
   const restoreAsk = await sendSetter('restore card', restoreRequest);
-  const restoreOptions = await optionCount('Allow this change');
+  const restoreApprovals = await buttonCount('Approve this action');
   stage('restore-card', {
     card_shown: restoreAsk.cardSeen,
-    card_text: restoreAsk.text,
-    allow_option: restoreOptions,
+    card_title: restoreAsk.title,
+    card_details: restoreAsk.exactText,
+    approve_button: restoreApprovals,
   }, {
     'the restore request raised a new Ask card': restoreAsk.cardSeen && (await cardsShown()) > restoreAsk.cardsBefore,
     'the card names the agent, the prior host OS sandbox and the proposed container image': restoreAsk.text.includes(AGENT)
-      && isHostOs(sides(restoreAsk.text)?.from) && isContainer(sides(restoreAsk.text)?.to) && oneChange(restoreAsk.text),
-    'the card offers Allow this change': restoreOptions > 0,
+      && isHostOs(sides(restoreAsk.exactText)?.from) && isContainer(sides(restoreAsk.exactText)?.to) && oneChange(restoreAsk.exactText),
+    'the card offers Approve this action': restoreApprovals > 0,
   });
   await ctx.shot('approval-restore-card');
-  await answerCard('Allow this change');
+  await answerCard('Approve this action');
   const restoreDone = await finishSetter(restoreAsk, 'restore allow');
   const restoreRead = parseJson(restoreDone.answer || '');
   const restoreLogs = ctx.log.after(restoreAsk.mark);
