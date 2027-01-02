@@ -248,6 +248,12 @@ type ConfigPatch struct {
 	// are edited as one validated value, so a patch cannot leave an agent with a
 	// container sandbox and no image. Nil leaves it unchanged.
 	Security *SecurityConfig `json:"security,omitempty"`
+	// SecurityBase is the security section the caller read and based its
+	// Security replacement on, sent only alongside Security. The authority
+	// compares it with the current section before replacing; a mismatch is a
+	// conflict, not a new revision. Nil on a Security patch is accepted only
+	// from sources the guard allows to bypass base comparison (Admin).
+	SecurityBase *SecurityConfig `json:"security_base,omitempty"`
 	// AlwaysAllow adds the rules of one answered permission card to the live
 	// rules. Only the card makes one, so it has no wire form.
 	AlwaysAllow *AlwaysAllowEdit `json:"-"`
