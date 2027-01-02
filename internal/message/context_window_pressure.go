@@ -44,7 +44,7 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 			// count is the old, larger context. Count the prepared request (saved
 			// summary plus what came after) against the same window instead.
 			tools, _ := job.deliveredToolTokens(contextbudget.LimitWindow(*m.WindowTokens, configured))
-			estimate := contextplan.Estimate(projected) + tools
+			estimate := contextplan.Estimate(withStandingWindow(projected, contextbudget.LimitWindow(*m.WindowTokens, configured))) + tools
 			stale := m
 			m.Status, m.MeasurementSource, m.Reason = seam.ContextStatusEstimated, seam.ContextMeasurementLocalEstimate, ReasonObservationPredatesCheckpoint
 			m.InputTokens, m.AttemptID, m.ObservedAt = &estimate, "", nil
@@ -62,7 +62,7 @@ func (a *Authority) resolveContextPreparation(ctx context.Context, job *dispatch
 	}
 	if !m.HasUsage() && !freshConversation(req.History, m) {
 		tools, _ := job.deliveredToolTokens(contextbudget.LimitWindow(resolved.Tokens, configured))
-		estimate := contextplan.Estimate(projected) + tools
+		estimate := contextplan.Estimate(withStandingWindow(projected, contextbudget.LimitWindow(resolved.Tokens, configured))) + tools
 		local := m
 		local.Status, local.MeasurementSource = seam.ContextStatusEstimated, seam.ContextMeasurementLocalEstimate
 		local.InputTokens, local.ModelID, local.AttemptID, local.ObservedAt = &estimate, req.Binding.VendorModelID, "", nil

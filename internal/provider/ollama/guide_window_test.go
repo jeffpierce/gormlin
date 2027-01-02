@@ -19,8 +19,8 @@ import (
 // Ollama runs a 4,096-token window by default on a 16 GB machine, and Gormlin
 // withholds its tool catalog there because the catalog cannot fit
 // (tools_window.go). The built-in operating guide is host text the operator
-// cannot shrink, and gormlin.md is 16,039 bytes: about 5,346 tokens at the
-// host's one bytes-to-tokens estimate (contextplan.EstimateBytes), more than
+// cannot shrink, and gormlin.md is about 6,000 tokens at the host's one
+// bytes-to-tokens estimate (contextplan.EstimateBytes), more than
 // that whole window. At 79854cee9 every such request is encoded with the full
 // guide, so the window overflows before the first word of the person's input
 // and Ollama refuses the turn as too long.
@@ -77,8 +77,8 @@ func TestGuideFitsSmallOllamaWindow(t *testing.T) {
 			// One guide, shorter on a small window, never a second guide.
 			full := provider.RequestStandingInstructions(req)
 			fullGuide, guide := guidePortion(full), guidePortion(standing)
-			t.Logf("window=%d window_source=%s num_ctx=%d standing_bytes=%d guide_bytes=%d full_guide_bytes=%d framing_bytes=%d standing_estimated_tokens=%d tools_withheld=%v input_room_tokens=%d",
-				window, plan.window.contextDecisionBasis(), plan.window.numCtx, len(standing), len(guide), len(fullGuide), len(standing)-len(guide), tokens, plan.tools.withheld, window-tokens)
+			t.Logf("window=%d (%s): standing %d bytes, %d tokens; guide %d of %d bytes; tools_withheld=%v",
+				window, plan.window.contextDecisionBasis(), len(standing), tokens, len(guide), len(fullGuide), plan.tools.withheld)
 
 			if plan.tools.withheld != c.withheld {
 				t.Fatalf("tools_withheld=%v; this sample needs %v: catalog_tokens=%d window=%d", plan.tools.withheld, c.withheld, plan.tools.catalogTokens, plan.tools.windowTokens)
@@ -98,9 +98,6 @@ func TestGuideFitsSmallOllamaWindow(t *testing.T) {
 			if tokens > window/guideWindowShare {
 				t.Fatalf("the standing block is %d estimated tokens of a %d-token window; it may take %d, so the input has no usable room",
 					tokens, window, window/guideWindowShare)
-			}
-			if room := window - tokens; room < window/2 {
-				t.Fatalf("the standing block leaves %d of a %d-token window for input; at least %d must remain", room, window, window/2)
 			}
 		})
 	}

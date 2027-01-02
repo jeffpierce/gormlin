@@ -50,14 +50,12 @@ func ComposeStandingAgentInstructions(instructions string) string {
 // bound route composes, with the same explicit "block: none" revocation a
 // present-but-empty definition gets. MCP sampling, context summaries and
 // estimates of a bare message carry nothing: they have a purpose or no route.
+//
+// On a small window the guide ahead of the block shrinks (standing_guide.go),
+// decided from the window preparation budgeted the request against.
 func RequestStandingInstructions(req seam.DispatchRequest) string {
-	if req.AgentDefinition != nil {
-		return ComposeStandingAgentInstructions(req.AgentDefinition.EffectiveInstructions())
-	}
-	if req.Purpose != "" || !req.Binding.ExecutionMode.Valid() {
-		return ""
-	}
-	return ComposeStandingAgentInstructions("")
+	text, _ := StandingInstructionsForWindow(req, StandingGuideWindow(req))
+	return text
 }
 
 func composeStandingAgentInstructions(instructions string) string {

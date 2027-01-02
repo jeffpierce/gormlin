@@ -144,7 +144,8 @@ func (a *Adapter) dispatch(ctx context.Context, unit *diag.Unit, req seam.Dispat
 	}
 	started := true
 	out.Started = &started
-	log.DebugContext(ctx, "ollama standing instructions encoded", slog.Any("standing_instruction", standingInstructionLogValue{req: req, body: body}))
+	plan.logStandingGuide(ctx, log, req)
+	log.DebugContext(ctx, "ollama standing instructions encoded", slog.Any("standing_instruction", standingInstructionLogValue{req: req, body: body, window: plan.standing.WindowTokens}))
 	if requestObservation != nil {
 		requestObservation.log(log)
 	}
