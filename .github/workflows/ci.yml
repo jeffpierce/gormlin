@@ -32,7 +32,7 @@ jobs:
   # failed on a friend's Mac (2026-12-01, gormlin_bugs:567).
   build:
     name: build (go ${{ matrix.go }})
-    if: false # SCRATCH: paused; this run only exercises the Linux worker-guide witness
+    if: false # SCRATCH: paused; this run only exercises the Linux worker-guide and guide-switch witnesses
     runs-on: windows-latest
     strategy:
       # A red on one toolchain must not hide the other's result.
@@ -161,6 +161,7 @@ jobs:
           # Ubuntu 24.04 blocks the user namespaces Chromium's sandbox is made of.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build (tools/build-linux.sh)
+        id: build
         run: sh tools/build-linux.sh
       - name: Save the Go cache
         if: github.event_name == 'push'
@@ -168,11 +169,14 @@ jobs:
         with:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
-      # SCRATCH: only this exercise runs on the Linux app; the ordinary scenario list (tools/witness/ci.sh) is paused.
-      # The witness prints counts, outcomes and byte lengths, never prompt text. Its evidence folder holds the scripted
-      # model's request bodies (the guide and the seeded standing block; no secret, the key is a placeholder), the host
-      # log and a picture; they are uploaded below.
+      # SCRATCH: only these two exercises run on the Linux app; the ordinary scenario list (tools/witness/ci.sh) is paused.
+      # Each prints counts, outcomes and byte lengths, never prompt text. Each evidence folder holds the scripted model's
+      # request bodies (the guide and the seeded standing block; no secret, the key is a placeholder), the host log and
+      # pictures; they are uploaded below. Both witnesses run whenever the build succeeded, so a red first one does not
+      # hide the second, and both evidence folders are kept on failure.
       - name: Worker guide witness (built-in operating prompt reaches the chat, a DAG worker and a subagent)
+        id: worker_guide
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
         timeout-minutes: 15
         shell: bash
         run: |
@@ -182,15 +186,30 @@ jobs:
           echo "package: $pkg; gormlin binary bytes: $(stat -c %s "$pkg/gormlin"); guide bytes: $(wc -c < internal/provider/gormlin.md)"
           mkdir -p "$HOME/gormlin-witness-out"
           perl tools/witness/limit.pl 720 node tools/witness/worker-guide.mjs "$pkg" 2>&1 | tee "$HOME/gormlin-witness-out/worker-guide.out"
-      - name: Summarise the witness
+      - name: Guide switch witness (a chat moved from a large-window model to a 4,096-token runner is counted for the runner)
+        id: guide_switch
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -o pipefail
+          pkg=$(ls -d "$HOME"/.cache/gormlin-linux-build-*/package/Gormlin 2>/dev/null | sort | tail -n 1)
+          test -n "$pkg" && test -x "$pkg/gormlin" || { echo 'no packaged Linux app under ~/.cache/gormlin-linux-build-*/package/Gormlin'; exit 1; }
+          echo "package: $pkg; gormlin binary bytes: $(stat -c %s "$pkg/gormlin"); guide bytes: $(wc -c < internal/provider/gormlin.md)"
+          mkdir -p "$HOME/gormlin-witness-out"
+          perl tools/witness/limit.pl 720 node tools/witness/guide-switch.mjs "$pkg" 2>&1 | tee "$HOME/gormlin-witness-out/guide-switch.out"
+      - name: Summarise the witnesses
         if: always()
         shell: bash
         run: |
           {
-            echo '### worker-guide witness'
-            echo '```'
-            grep -E '^(PASS|FAIL) |checks passed|mock strays' "$HOME/gormlin-witness-out/worker-guide.out" 2>/dev/null | cut -c1-400 || echo 'no witness output'
-            echo '```'
+            for w in worker-guide guide-switch; do
+              echo "### $w witness"
+              echo '```'
+              grep -E '^(PASS|FAIL) |checks passed|mock strays' "$HOME/gormlin-witness-out/$w.out" 2>/dev/null | cut -c1-400 || echo 'no witness output'
+              echo '```'
+            done
+            echo "steps: worker_guide=${{ steps.worker_guide.outcome }} guide_switch=${{ steps.guide_switch.outcome }}"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the worker-guide evidence
         if: always()
@@ -201,10 +220,19 @@ jobs:
             ~/gormlin-witness-out/worker-guide.out
             ~/gormlin-witness-out/worker-guide-witness-*/evidence
           if-no-files-found: warn
+      - name: Keep the guide-switch evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guide-switch-evidence
+          path: |
+            ~/gormlin-witness-out/guide-switch.out
+            ~/gormlin-witness-out/guide-switch-witness-*/evidence
+          if-no-files-found: warn
 
   app-macos:
     name: app (macOS)
-    if: false # SCRATCH: paused; this run only exercises the Linux worker-guide witness
+    if: false # SCRATCH: paused; this run only exercises the Linux worker-guide and guide-switch witnesses
     runs-on: macos-15
     timeout-minutes: 45
     steps:
