@@ -1,9 +1,6 @@
 package message
 
-import (
-	"github.com/jeffpierce/gormlin/internal/contextplan"
-	"github.com/jeffpierce/gormlin/internal/seam"
-)
+import "github.com/jeffpierce/gormlin/internal/seam"
 
 // replaceOtherModelCount stops preparation from reporting, or compacting on,
 // another model's counted request. The guide a request carries depends on the
@@ -14,8 +11,7 @@ import (
 // already in hand (saved summary included; no transcript read).
 func (a *Authority) replaceOtherModelCount(job *dispatchJob, projected seam.DispatchRequest,
 	m seam.ContextWindowMeasurement, window int64) seam.ContextWindowMeasurement {
-	tools, _ := job.deliveredToolTokens(window)
-	estimate := contextplan.Estimate(withStandingWindow(projected, window)) + tools
+	estimate := job.projectedInputTokens(projected, window)
 	stale := m
 	m.Status, m.MeasurementSource, m.Reason = seam.ContextStatusEstimated, seam.ContextMeasurementLocalEstimate, seam.ContextReasonOtherModelCountReplaced
 	m.InputTokens, m.AttemptID, m.ObservedAt = &estimate, "", nil

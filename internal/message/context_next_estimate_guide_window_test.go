@@ -88,3 +88,77 @@ func TestNextRequestEstimateCountsGuideForSmallWindow(t *testing.T) {
 		t.Fatalf("guide with no window evidence is %q (%s), want the whole guide", guide.Variant, guide.Cause)
 	}
 }
+
+// Switching back to a model whose full window is uncapped: the last measured
+// request ran under an operator-configured 4,096-token cap (source configured,
+// model limit 262,144 retained as evidence). Preparation re-resolves a
+// settings-derived window under the target's settings (ApplyContextBudget: no
+// cap -> 262,144 route_inventory), so the next-request estimate must choose
+// that same window and the full guide, not carry the old request's cap.
+func TestNextRequestEstimateReverseSwitchDropsOldConfiguredCap(t *testing.T) {
+	const oldCap, modelLimit = int64(4096), int64(262144)
+	measured, limit, oldInput := oldCap, modelLimit, int64(812)
+	a := &Authority{log: slog.New(slog.NewJSONHandler(&continuationLog{}, nil))}
+	a.readContextWindow = func(_ context.Context, id seam.OpaqueID, _ seam.BindingCoordinate, _ *seam.RouteModelCoordinate) seam.ContextWindowMeasurement {
+		return seam.ContextWindowMeasurement{
+			ConversationID: id, Status: seam.ContextStatusObserved, MeasurementSource: seam.ContextMeasurementRouteInventory,
+			Reason: "request_completed", InputTokens: &oldInput, ModelID: testBinding().VendorModelID,
+			SelectedBindingID: testBindingID, WindowTokens: &measured,
+			WindowSource: seam.ContextWindowSourceConfigured, WindowSourceReason: "operator_configured_override",
+			WindowModelLimitTokens: &limit,
+		}
+	}
+	req := seam.DispatchRequest{Binding: testBinding()}
+	req.RequestSettings = &seam.ModelRequestSettings{MaxTokens: 2048} // no ContextWindowTokens: target sets no cap
+
+	// Dispatch projects the same measurement through the target's settings
+	// (context_compaction.go:78); that is the window preparation will budget.
+	snapshot := seam.ContextBudgetSnapshot{Source: seam.ContextBudgetAccepted, RequestSettings: req.RequestSettings}
+	projected := contextbudget.ApplyContextBudget(a.contextMeasurement(context.Background(), "conversation-1", req.Binding, nil), snapshot)
+	if projected.WindowTokens == nil || *projected.WindowTokens != modelLimit || projected.WindowSource != seam.ContextWindowSourceRouteInventory {
+		t.Fatalf("dispatch projection resolved the old configured measurement to %d (%s), want the target's %d (route_inventory)",
+			observedCounterValue(projected.WindowTokens), projected.WindowSource, modelLimit)
+	}
+	want := *projected.WindowTokens
+
+	window, source := a.estimateRequestWindow(context.Background(), req, "conversation-1", 0)
+	if window != want || source != seam.ContextWindowSourceRouteInventory {
+		t.Fatalf("next-request estimate chose %d (%s); dispatch budgets the target at %d (%s)",
+			window, source, want, projected.WindowSource)
+	}
+	sized := withStandingWindow(req, window)
+	_, guide := provider.StandingInstructionsForWindow(sized, provider.StandingGuideWindow(sized))
+	if guide.Variant != provider.StandingGuideFull {
+		t.Fatalf("guide under the target's %d-token window is %q (%s), want the whole guide", window, guide.Variant, guide.Cause)
+	}
+}
+
+func TestGuideWindowProjectsTargetSettingsWithoutLosingEvidence(t *testing.T) {
+	limit, tier, small, raised := int64(262144), int64(100000), int64(4096), int64(32768)
+	for _, tc := range []struct {
+		name, source          string
+		measured              int64
+		priceTier, configured *int64
+		full                  bool
+		want                  int64
+	}{
+		{"raised cap", seam.ContextWindowSourceConfigured, small, nil, &raised, false, raised},
+		{"observed runner", seam.ContextWindowSourceNativeProvider, small, nil, nil, true, small},
+		{"full opt-in", seam.ContextWindowSourceRouteInventory, tier, &tier, nil, true, limit},
+		{"price line restored", seam.ContextWindowSourceRouteInventory, limit, &tier, nil, false, tier},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &Authority{}
+			a.readContextWindow = func(_ context.Context, id seam.OpaqueID, _ seam.BindingCoordinate, _ *seam.RouteModelCoordinate) seam.ContextWindowMeasurement {
+				return seam.ContextWindowMeasurement{ConversationID: id, WindowTokens: &tc.measured, WindowSource: tc.source,
+					WindowModelLimitTokens: &limit, WindowPriceTierTokens: tc.priceTier}
+			}
+			req := seam.DispatchRequest{Binding: testBinding(), RequestSettings: &seam.ModelRequestSettings{
+				MaxTokens: 2048, ContextWindowTokens: tc.configured, FullInputWindow: tc.full}}
+			window, source := a.estimateRequestWindow(context.Background(), req, "conversation-1", 0)
+			if window != tc.want || source != tc.source {
+				t.Fatalf("estimate chose %d (%s), want %d (%s)", window, source, tc.want, tc.source)
+			}
+		})
+	}
+}

@@ -224,7 +224,17 @@ func (a *Authority) estimateRequestWindow(ctx context.Context, req seam.Dispatch
 		return contextbudget.LimitWindow(given, configured), "caller_resolved"
 	}
 	if measured := a.contextMeasurement(ctx, conversationID, req.Binding, req.RouteModel); measured.WindowTokens != nil && *measured.WindowTokens > 0 {
-		return contextbudget.LimitWindow(*measured.WindowTokens, configured), measured.WindowSource
+		// The count's settings may differ from the target's. Reapply the same
+		// window policy as dispatch before choosing the guide form.
+		projected := contextbudget.ApplyContextBudget(measured, requestContextBudget(nil, req))
+		window := contextbudget.LimitWindow(*projected.WindowTokens, configured)
+		if a.log != nil && (window != *measured.WindowTokens || projected.WindowSource != measured.WindowSource) {
+			a.logWith("", "").Debug("message: next-request window projected", "decision_point", "next_request_estimate",
+				"conversation_id", conversationID, "model_id", req.Binding.VendorModelID,
+				"measured_window_tokens", *measured.WindowTokens, "measured_window_source", measured.WindowSource,
+				"window_tokens", window, "window_source", projected.WindowSource, "full_input_window", full)
+		}
+		return window, projected.WindowSource
 	}
 	resolved, _ := a.preparationWindow(ctx, req, configured, full)
 	return contextbudget.LimitWindow(resolved.Tokens, configured), resolved.Source

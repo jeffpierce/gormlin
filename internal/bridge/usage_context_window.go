@@ -122,16 +122,7 @@ func afterCompaction(ctx context.Context, deps Deps, target contextwindow.Target
 	if !order.Predates {
 		return m
 	}
-	prior := m
-	prior.Reason = message.ReasonObservationPredatesCheckpoint
-	estimate := nextRequestEstimate(ctx, deps, target, prior, nil)
-	outcome := "estimated"
-	if estimate.Status != seam.ContextStatusEstimated {
-		// nextRequestEstimate returns prior with the estimate's failure reason.
-		outcome = estimate.Reason
-		estimate = prior
-		estimate.Status, estimate.InputTokens, estimate.AttemptID, estimate.ObservedAt = seam.ContextStatusUnavailable, nil, "", nil
-	}
+	estimate, outcome := replaceStaleCount(ctx, deps, target, m, message.ReasonObservationPredatesCheckpoint)
 	if deps.Log != nil {
 		// Every meter read lands here while the count predates the summary: DEBUG.
 		// The change of the meter's source is the INFO line (noteMeterSource).
@@ -141,6 +132,7 @@ func afterCompaction(ctx context.Context, deps Deps, target contextwindow.Target
 			"stale_input_tokens", tokenCount(m.InputTokens), "estimate_input_tokens", tokenCount(estimate.InputTokens),
 			"order_basis", order.Basis, "stale_generation", order.AttemptGeneration, "covered_generation", order.CoveredGeneration,
 			"stale_dispatch_ordinal", order.AttemptOrdinal, "summary_dispatch_ordinal", order.SummaryOrdinal,
+			"stale_measurement_source", m.MeasurementSource, "measurement_source", estimate.MeasurementSource,
 			"outcome", outcome, "read_ms", time.Since(started).Milliseconds())
 	}
 	return estimate
