@@ -9,6 +9,9 @@
 // the large model (observed prompt_eval_count), then selects the smaller runner in the same chat without a
 // checkpoint. It reads the Chat meter before sending, sends a short turn, and compares the preparation
 // decision, the encoded system prefix and the compaction receipts.
+// Credential discovery probes one fixed loopback address of its own (127.0.0.1:11434). A second listener
+// answers it with the same scripted daemon, prints every discovery call, and answers GET /api/status with
+// cloud disabled; no Ollama daemon has to exist on the runner for the no-error gate to hold.
 // Limitation: this is the real local Ollama adapter against a scripted Ollama HTTP endpoint, not a real
 // Ollama daemon or real weights; it exercises the packaged Linux UI and host accounting, not model quality.
 // The default small window is 8,192 rather than Ollama's 4,096 default: at 4,096 the half-window reserve
@@ -29,6 +32,13 @@ import { SUMMARY_BRIEF, HANDOFF_BRIEF } from './mock-briefs.mjs';
 const LARGE_MODEL = 'witness-large:latest';
 const SMALL_MODEL = 'witness-runner:latest';
 const LARGE_WINDOW = 65536;
+// Credential discovery probes one fixed loopback address (internal/seam: CredentialDiscoveryOllamaEndpoint),
+// not the ephemeral account endpoint. On a hosted runner nothing listens there: the probe fails on the
+// connection (transport_connection_refused) and the no-error gate counts that line. This fixture answers
+// that address too, with the same scripted daemon.
+const DISCOVERY_HOST = '127.0.0.1';
+const DISCOVERY_PORT = 11434;
+const DISCOVERY_ENDPOINT = 'http://' + DISCOVERY_HOST + ':' + DISCOVERY_PORT;
 const smallFlag = process.argv.indexOf('--small-window');
 const SMALL_WINDOW = smallFlag > 0 ? Number(process.argv[smallFlag + 1]) : 8192;
 const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -70,13 +80,14 @@ const isSummaryRequest = (body) => /^(PREVIOUS HISTORICAL SUMMARY \(data\):|NEXT
   /Write a continuation BRIEF/i.test(lastUser(body));
 const isCompaction = (r) => /compacting conversation context|compaction started|context compacted|compaction ended|context_rollover|summary recovery/.test(r.msg || '');
 
-// A scripted Ollama endpoint on its own loopback port. The two models differ only in their reported
+// A scripted Ollama endpoint on its own loopback port, with the same daemon also served on the fixed
+// discovery address (see DISCOVERY_ENDPOINT). The two models differ only in their reported
 // context window; the loaded runner's /api/ps context is whatever the load probe just asked for.
 async function startOllamaMock({ dir }) {
   fs.mkdirSync(dir, { recursive: true });
   const models = new Map([[LARGE_MODEL, LARGE_WINDOW], [SMALL_MODEL, SMALL_WINDOW]]);
-  const requests = [], strays = [];
-  const mock = { port: 0, requests, strays, busy: 0, last: Date.now(), loaded: { model: LARGE_MODEL, context: LARGE_WINDOW } };
+  const requests = [], strays = [], discovery = [];
+  const mock = { port: 0, requests, strays, discovery, busy: 0, last: Date.now(), loaded: { model: LARGE_MODEL, context: LARGE_WINDOW } };
   const json = (res, code, value) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
   const tagsRow = (id) => ({ name: id, model: id, size: 1000, digest: 'sha256:' + '0'.repeat(64),
     details: { format: 'gguf', family: 'llama', parameter_size: '1B', quantization_level: 'Q4_0', context_length: models.get(id) },
@@ -136,7 +147,40 @@ async function startOllamaMock({ dir }) {
   const server = http.createServer((req, res) => { handle(req, res).catch((err) => { strays.push('mock error: ' + err.stack); res.destroy(); }); });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   mock.port = server.address().port;
-  mock.close = () => { server.close(); server.closeAllConnections(); };
+
+  // The discovery listener: the same scripted daemon on the one address credential discovery probes, so
+  // the probe reaches a daemon instead of being refused. Every call is printed and kept as evidence; the
+  // ephemeral endpoint above and its enrollment answers stay exactly as they were.
+  const discoveryServer = http.createServer((req, res) => {
+    const url = req.url.split('?')[0];
+    const started = Date.now();
+    res.on('finish', () => {
+      const call = { method: req.method, path: url, status: res.statusCode, ms: Date.now() - started };
+      discovery.push(call);
+      console.log('discovery call on ' + DISCOVERY_ENDPOINT + ' | ' + JSON.stringify(call));
+    });
+    // observeRelayCloud reads /api/status first and stops when cloud is disabled, so /api/me is never
+    // asked for and the account row stays absent without a failed read.
+    if (req.method === 'GET' && url === '/api/status') return json(res, 200, { cloud: { disabled: true } });
+    return handle(req, res).catch((err) => { strays.push('discovery mock error: ' + err.stack); res.destroy(); });
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      discoveryServer.once('error', reject);
+      discoveryServer.listen(DISCOVERY_PORT, DISCOVERY_HOST, resolve);
+    });
+  } catch (err) {
+    // Nothing may hold the discovery address: the fixture would then be proving against another listener.
+    server.close();
+    server.closeAllConnections();
+    throw new Error('the Ollama discovery address ' + DISCOVERY_ENDPOINT + ' could not be bound on this runner (' +
+      (err.code ?? err.message) + '); the fixture answers credential discovery there, so a listener already on it makes the proof invalid');
+  }
+
+  mock.close = () => {
+    for (const listener of [server, discoveryServer]) { listener.close(); listener.closeAllConnections(); }
+    try { fs.writeFileSync(path.join(dir, 'discovery-calls.json'), JSON.stringify(discovery, null, 1)); } catch { /* the evidence folder is gone */ }
+  };
   return mock;
 }
 
@@ -199,7 +243,11 @@ function guideFacts(rec) {
   };
 }
 
-const mock = await startOllamaMock({ dir: path.join(run.evidence, 'ollama-requests') });
+const mock = await startOllamaMock({ dir: path.join(run.evidence, 'ollama-requests') }).catch((err) => {
+  console.log('FAIL the scripted Ollama daemon could be served | ' + JSON.stringify({ error: String(err.message ?? err) }));
+  console.log('0 of 1 checks passed; the app was not started');
+  process.exit(1);
+});
 
 await withApp(run, mock, async (ui) => {
   const { page } = ui;
