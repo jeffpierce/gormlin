@@ -95,7 +95,8 @@ export async function agentContainer(ctx) {
   const hasUiRow = (rows) => rows.some((t) => t.includes(AGENT) && t.includes('Container') && t.includes(IMAGE));
   const addBox = async () => {
     await boxForm.getByLabel('Agent', { exact: true }).fill(AGENT);
-    await boxForm.getByLabel('Mode', { exact: true }).selectOption('container');
+    // The Mode label's text includes its option names, so it has no exact 'Mode' name; the form's only select is the mode.
+    await boxForm.locator('select').selectOption('container');
     await boxForm.getByLabel('Image', { exact: true }).fill(IMAGE);
     await boxForm.getByRole('button', { name: 'Add sandbox row', exact: true }).click();
     await untilTrue(async () => hasUiRow(await uiRows()), 10000, 'the draft sandbox row is listed');
