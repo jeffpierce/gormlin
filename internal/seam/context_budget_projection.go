@@ -8,6 +8,12 @@ type ContextWindowTarget struct {
 	ConversationID OpaqueID
 	Binding        *BindingCoordinate
 	RouteModel     *RouteModelIntent
+	// WindowTokens is the raw window the caller already resolved for this
+	// target, in the units of DispatchContextBudget.WindowTokens. 0 asks the
+	// next-request estimate to resolve it from the measurement and the shared
+	// order. It sizes the built-in guide the estimate counts; it is not read
+	// as a budget or a selection.
+	WindowTokens int64
 }
 
 // ContextBudgetSnapshot is a detached read, never a new usage observation or

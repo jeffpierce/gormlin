@@ -48,6 +48,11 @@ func measureContextWindow(ctx context.Context, deps Deps, req seam.UsageSummaryR
 			return withScope(inputOnly(ctx, deps, reader, target.ConversationID), scope)
 		}
 		target.RouteModel, poolDenominator = member, &denominator
+		// The meter divides by this window, so the estimate counts the guide form
+		// that window selects instead of resolving its own (ApplyPoolDenominator).
+		if denominator.WindowTokens != nil {
+			target.WindowTokens = *denominator.WindowTokens
+		}
 	}
 	// Only a pool member the host could not qualify is skipped; the operator's own
 	// choice is always measured, and Measure names any real model difference.
