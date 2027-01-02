@@ -32,6 +32,7 @@ jobs:
   # failed on a friend's Mac (2026-12-01, gormlin_bugs:567).
   build:
     name: build (go ${{ matrix.go }})
+    if: false # SCRATCH: paused; this run only exercises the Linux worker-guide witness
     runs-on: windows-latest
     strategy:
       # A red on one toolchain must not hide the other's result.
@@ -135,6 +136,7 @@ jobs:
   app:
     name: app
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,6 +145,13 @@ jobs:
         uses: ./.github/actions/go
         with:
           go: pinned
+      # SCRATCH (worker-guide proof, temporary for the hosted run; not for merge). Fail in seconds, not after the build,
+      # when the joined tree has no built-in operating prompt for the witness to read and the app to embed.
+      - name: The built-in operating prompt is in the tree
+        run: |
+          test -s internal/provider/gormlin.md || { echo 'internal/provider/gormlin.md is missing or empty: merge the product join first'; exit 1; }
+          echo "gormlin.md bytes: $(wc -c < internal/provider/gormlin.md)"
+          echo "bundled how-gormlin-works skill directory present: $(test -e internal/skills/library/how-gormlin-works && echo yes || echo no)"
       - name: Display, browser and system libraries
         run: |
           sudo apt-get update -q
@@ -159,28 +168,43 @@ jobs:
         with:
           path: ${{ steps.go.outputs.cache-path }}
           key: ${{ steps.go.outputs.cache-prefix }}${{ github.sha }}
-      - name: Test the app
-        timeout-minutes: 30
-        run: sh tools/witness/ci.sh
-      - name: Keep the logs and screenshots of what failed
-        if: failure()
+      # SCRATCH: only this exercise runs on the Linux app; the ordinary scenario list (tools/witness/ci.sh) is paused.
+      # The witness prints counts, outcomes and byte lengths, never prompt text. Its evidence folder holds the scripted
+      # model's request bodies (the guide and the seeded standing block; no secret, the key is a placeholder), the host
+      # log and a picture; they are uploaded below.
+      - name: Worker guide witness (built-in operating prompt reaches the chat, a DAG worker and a subagent)
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -o pipefail
+          pkg=$(ls -d "$HOME"/.cache/gormlin-linux-build-*/package/Gormlin 2>/dev/null | sort | tail -n 1)
+          test -n "$pkg" && test -x "$pkg/gormlin" || { echo 'no packaged Linux app under ~/.cache/gormlin-linux-build-*/package/Gormlin'; exit 1; }
+          echo "package: $pkg; gormlin binary bytes: $(stat -c %s "$pkg/gormlin"); guide bytes: $(wc -c < internal/provider/gormlin.md)"
+          mkdir -p "$HOME/gormlin-witness-out"
+          perl tools/witness/limit.pl 720 node tools/witness/worker-guide.mjs "$pkg" 2>&1 | tee "$HOME/gormlin-witness-out/worker-guide.out"
+      - name: Summarise the witness
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '### worker-guide witness'
+            echo '```'
+            grep -E '^(PASS|FAIL) |checks passed|mock strays' "$HOME/gormlin-witness-out/worker-guide.out" 2>/dev/null | cut -c1-400 || echo 'no witness output'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the worker-guide evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: app-failures
+          name: worker-guide-evidence
           path: |
-            ~/gormlin-witness-out/failed
-            ~/gormlin-witness-out/witness-ci-*/logs
-      - name: Keep the pictures of the first day, of setup with a dropped connection and of a finished background command
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-first-day
-          path: |
-            ~/gormlin-witness-out/ci/first-day/*.png
-            ~/gormlin-witness-out/ci/setup-reconnect/*.png
-            ~/gormlin-witness-out/ci/background/*.png
+            ~/gormlin-witness-out/worker-guide.out
+            ~/gormlin-witness-out/worker-guide-witness-*/evidence
+          if-no-files-found: warn
 
   app-macos:
     name: app (macOS)
+    if: false # SCRATCH: paused; this run only exercises the Linux worker-guide witness
     runs-on: macos-15
     timeout-minutes: 45
     steps:
