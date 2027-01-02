@@ -83,6 +83,7 @@ export interface ConfigPatch {
   readonly standing_agent_permission_tier?: StandingAgentPermissionTierEdit;
   readonly page_permission?: PagePermissionEdit;
   readonly security?: SecurityConfig;
+  readonly security_base?: SecurityConfig;
   readonly storage?: StorageSettings;
 }
 

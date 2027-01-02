@@ -74,7 +74,8 @@ func (a *Authority) prepareControlSnapshot(cmd seam.ConfigApplyCommand, live Sna
 	}
 	patchCommand := cmd
 	patchCommand.FileInput = nil
-	if configPatchCount(cmd.Patch) == 0 {
+	// A lone SecurityBase is not "no patch": applyPatch refuses it by name.
+	if configPatchCount(cmd.Patch) == 0 && cmd.Patch.SecurityBase == nil {
 		next.Config, err = validateSnapshot(next.Config)
 	} else {
 		next.Config, err = applyPatch(next.Config, patchCommand)

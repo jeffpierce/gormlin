@@ -8,6 +8,9 @@ func applyPatch(c Config, cmd seam.ConfigApplyCommand) (Config, error) {
 	if cmd.Source == "" {
 		return Config{}, invalidPolicy("The settings action needs a trusted source.")
 	}
+	if problem := securityBaseProblem(cmd, c.Security); problem != "" {
+		return Config{}, invalidPolicy(problem)
+	}
 	patches := configPatchCount(cmd.Patch)
 	if patches == 0 {
 		return Config{}, invalidPolicy("The settings action has no changes.")

@@ -33,6 +33,10 @@ func cloneControlCommand(cmd seam.ConfigApplyCommand) seam.ConfigApplyCommand {
 		v := cloneSecurity(*cmd.Patch.Security)
 		cmd.Patch.Security = &v
 	}
+	if cmd.Patch.SecurityBase != nil {
+		v := cloneSecurity(*cmd.Patch.SecurityBase)
+		cmd.Patch.SecurityBase = &v
+	}
 	if cmd.Patch.AlwaysAllow != nil {
 		v := *cmd.Patch.AlwaysAllow
 		v.Rules = append([]seam.PermissionRule(nil), v.Rules...)

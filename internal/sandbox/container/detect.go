@@ -6,16 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os/exec"
 	"strings"
 	"sync"
 )
 
 // Detection is the outcome of the latest runtime probe.
 type Detection struct {
-	// Runtime is "docker" or "podman" when Available.
+	// Runtime is "docker" or "podman" when a CLI was found: either the ready
+	// runtime, or the installed CLI whose engine did not answer.
 	Runtime string
-	// Path is the resolved runtime executable when Available.
+	// Path is the resolved runtime executable when a CLI was found.
 	Path    string
 	Version string
 	// Available is false when no candidate answered; Cause then says why.
@@ -25,25 +25,24 @@ type Detection struct {
 
 // Manager owns runtime detection and builds container launches.
 type Manager struct {
-	log        *slog.Logger
-	candidates []string
-	mu         sync.RWMutex
-	detection  Detection
+	log       *slog.Logger
+	mu        sync.RWMutex
+	detection Detection
 	// pending maps a launched container name to its kill function until the
 	// job Launcher claims the spec (or the caller releases it).
 	pending sync.Map
 }
 
-// NewManager probes docker, then podman. Candidates replace that list (tests
-// pass a fake runtime path). Call Refresh at boot and on an Admin refresh.
-func NewManager(log *slog.Logger, candidates ...string) *Manager {
+// runtimeOrder is the fixed probe order: docker first, then podman.
+var runtimeOrder = []string{"docker", "podman"}
+
+// NewManager builds the detector for the fixed docker-then-podman order.
+// Call Refresh at boot and on an Admin refresh.
+func NewManager(log *slog.Logger) *Manager {
 	if log == nil {
 		log = slog.Default()
 	}
-	if len(candidates) == 0 {
-		candidates = []string{"docker", "podman"}
-	}
-	return &Manager{log: log, candidates: candidates,
+	return &Manager{log: log,
 		detection: Detection{Cause: "container runtime has not been probed yet"}}
 }
 
@@ -54,29 +53,40 @@ func (m *Manager) Current() Detection {
 	return m.detection
 }
 
-// Refresh probes each candidate with a bounded `version --format json`, keeps
-// the first that answers, and logs the sandbox.container.detected or
-// sandbox.container.unavailable receipt.
+// Refresh probes docker, then podman, with a bounded `version --format json`.
+// The first runtime whose CLI is installed decides the result: if its engine
+// is not ready the detection stays unavailable with that CLI's path and cause,
+// and the next runtime is not tried, so an outage never silently moves
+// confinement to a different engine. Only a missing binary moves on. Malformed
+// output and cancellation fail closed.
 func (m *Manager) Refresh(ctx context.Context) Detection {
 	var causes []string
 	var found Detection
-	for _, name := range m.candidates {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			causes = append(causes, name+": not found on PATH")
-			continue
+	for _, name := range runtimeOrder {
+		if err := ctx.Err(); err != nil {
+			causes = append(causes, fmt.Sprintf("%s: not probed: %v", name, err))
+			break
 		}
-		out, err := runTool(ctx, path, "version", "--format", "json")
+		path, err := runtimePath(name)
 		if err != nil {
 			causes = append(causes, err.Error())
 			continue
 		}
-		version, err := parseVersion(out)
+		found = Detection{Runtime: name, Path: path}
+		out, err := runTool(ctx, path, "version", "--format", "json")
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				err = fmt.Errorf("%s version: %w", path, ctxErr)
+			}
+			causes = append(causes, err.Error())
+			break
+		}
+		version, err := parseVersion(name, out)
 		if err != nil {
 			causes = append(causes, fmt.Sprintf("%s version: %v", path, err))
-			continue
+			break
 		}
-		found = Detection{Runtime: runtimeName(name), Path: path, Version: version, Available: true}
+		found.Version, found.Available = version, true
 		break
 	}
 	if !found.Available {
@@ -90,26 +100,30 @@ func (m *Manager) Refresh(ctx context.Context) Detection {
 			"runtime", found.Runtime, "path", found.Path, "version", found.Version, "receipt", true)
 	} else {
 		m.log.InfoContext(ctx, "sandbox.container.unavailable", "module", "sandbox.container",
-			"cause", found.Cause, "receipt", true)
+			"runtime", found.Runtime, "path", found.Path, "cause", found.Cause, "receipt", true)
 	}
 	return found
 }
 
-func runtimeName(candidate string) string {
-	if strings.Contains(strings.ToLower(candidate), "podman") {
-		return "podman"
-	}
-	return "docker"
-}
-
 type versionSide struct{ Version string }
 
-// parseVersion requires valid JSON and returns the server version, else the
-// client version.
-func parseVersion(out []byte) (string, error) {
+// parseVersion requires valid JSON and checks readiness per runtime. Docker
+// is ready only with a Server.Version (an engine answered). Podman accepts a
+// local Client.Version without a server. Malformed output or a missing
+// version fails closed.
+func parseVersion(runtime string, out []byte) (string, error) {
 	var doc struct{ Client, Server *versionSide }
 	if err := json.Unmarshal(out, &doc); err != nil {
 		return "", fmt.Errorf("answered with invalid JSON: %w", err)
+	}
+	if doc.Client == nil && doc.Server == nil {
+		return "", errors.New("answered without a version")
+	}
+	if runtime == "docker" {
+		if doc.Server != nil && doc.Server.Version != "" {
+			return doc.Server.Version, nil
+		}
+		return "", errors.New("docker answered without Server.Version (is the Docker engine running?)")
 	}
 	for _, side := range []*versionSide{doc.Server, doc.Client} {
 		if side != nil && side.Version != "" {
