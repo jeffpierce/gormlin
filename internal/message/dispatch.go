@@ -181,6 +181,7 @@ func (a *Authority) runDispatch(job *dispatchJob) {
 	job.setHarnessKeyframe(&req, a.harnessKeyframe(dispatchCtx, time.Now(), history, cmd.ConversationID, binding,
 		job.routeModel, op.permissionTier, settings.Effort, op.generalSettings.ContextCompaction, settings.ContextWindowTokens,
 		requestContextBudget(job, req)))
+	logStandingInstructions(log, req)
 	appendRelatedGoalPrompt(job, &req)
 	a.addAutomaticPalaceContext(dispatchCtx, job, &req)
 	a.applyCompactionIntent(job, &req)

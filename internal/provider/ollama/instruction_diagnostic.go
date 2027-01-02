@@ -37,16 +37,19 @@ func standingInstructionLogAttrs(req seam.DispatchRequest, body []byte) []slog.A
 		slog.Int("history_entry_count", len(req.History.Entries)),
 		slog.Bool("definition_present", req.AgentDefinition != nil),
 	}
-	if req.AgentDefinition == nil {
+	standing := provider.RequestStandingInstructions(req)
+	fields = append(fields, slog.String("purpose", req.Purpose), slog.Bool("standing_instructions_expected", standing != ""))
+	if req.AgentDefinition != nil {
+		fields = append(fields,
+			slog.String("standing_agent_id", string(req.AgentDefinition.StandingAgentID)),
+			slog.Uint64("definition_revision", req.AgentDefinition.Revision),
+			slog.Int64("agent_def_entry", req.AgentDefinition.AgentDefEntry),
+			slog.Int("effective_instruction_bytes", len([]byte(req.AgentDefinition.EffectiveInstructions()))),
+		)
+	}
+	if standing == "" {
 		return fields
 	}
-	effective := req.AgentDefinition.EffectiveInstructions()
-	fields = append(fields,
-		slog.String("standing_agent_id", string(req.AgentDefinition.StandingAgentID)),
-		slog.Uint64("definition_revision", req.AgentDefinition.Revision),
-		slog.Int64("agent_def_entry", req.AgentDefinition.AgentDefEntry),
-		slog.Int("effective_instruction_bytes", len([]byte(effective))),
-	)
 	var encoded encodedInstructionRequest
 	if err := json.Unmarshal(body, &encoded); err != nil {
 		fields = append(fields, slog.Bool("encoded_instruction_observed", false))
@@ -59,7 +62,7 @@ func standingInstructionLogAttrs(req seam.DispatchRequest, body []byte) []slog.A
 		fields = append(fields,
 			slog.Bool("encoded_instruction_observed", true),
 			slog.Int("encoded_current_instruction_bytes", len([]byte(message.Content))),
-			slog.Bool("encoded_instruction_matches_wrapper", message.Content == provider.ComposeStandingAgentInstructions(effective)),
+			slog.Bool("encoded_instruction_matches_wrapper", message.Content == standing),
 		)
 		return fields
 	}

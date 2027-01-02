@@ -70,7 +70,9 @@ func TestAttachmentWireWorkingTurnsAndTools(t *testing.T) {
 	}
 	wire := attachmentWire{}
 	got := wire.prompt(context.Background(), req) - wire.prompt(context.Background(), seam.DispatchRequest{})
-	if got < 2_400_000 || got >= 2_410_000 {
+	// Wrappers include the operating prompt and standing-agent framing the
+	// definition rides in, about 17 kB; a sixth string would add 480 kB.
+	if got < 2_400_000 || got >= 2_430_000 {
 		t.Fatalf("prompt reserved %d additional bytes; want five escaped strings plus wrappers", got)
 	}
 }
