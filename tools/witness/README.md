@@ -174,9 +174,12 @@ no backwards pair; the `clock:` lines catch it).
   model behaviour, streaming quality, billing lanes and a stop during a real provider stream are
   not exercised. `WITNESS_SLOW` exists in the mock for a Stop-during-stream scenario; none is
   written yet.
-* The native window: the CEF shell runs on Xvfb (or a Mac's desktop) but the scenarios drive the remote view, not the
-  shell's own page; only `mac-window.swift` looks at the app's window (no keyboard/focus/IME paths, no Windows-only
-  code such as the job object).
+* The native window: the CEF shell runs on Xvfb (or a Mac's desktop) but nearly every scenario drives the remote view,
+  not the shell's own page. `agent-sandbox-approval.mjs` is the exception, because an exact-effect approval card is
+  host-only (`internal/askuser`: the LAN viewer is "phone" and is never given one): it pictures the app's own window with
+  `scrot` and presses the card's buttons there with `xdotool`, and the picture is the evidence a person reads. Only
+  `mac-window.swift` looks at the window's own controls (no keyboard/focus/IME paths, no Windows-only code such as the
+  job object).
 * Windows process semantics (process groups, `kill_ms` on a real Windows tree) and the packaged
   Windows app's behaviour.
 * The Graph canvas has no size in a headless page, so task selection uses the Table view.

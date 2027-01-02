@@ -1,16 +1,26 @@
-// Real agents tool (sandbox_get / sandbox_set) approval card in a hosted Linux
-// profile, called from the hosted Docker scenario after Admin saved
-// agent:prime:main => container alpine:3.21, restarted in Full, Chat open idle.
-// The card is the exact-effect approval (askuser.WaitExact, frontend
-// AskUserDialog's `exact` branch): a security title of its own, the complete
-// change text in the card's one exact block (pre.askUserDialog__url), and only
-// "Approve this action" / "Deny" — no option list, no typed answer.
-// Getter proves the row; setting os asks with agent, prior image and host
-// change; Deny changes nothing (settings.json + fresh getter); Approve applies
-// and reads back os; restore container alpine:3.21 is explicitly approved too.
-// Every tool answer is counted new in the mock log, never stale.
+// Real agents tool (sandbox_get / sandbox_set) approval card in a hosted Linux profile, called
+// from the hosted Docker scenario after Admin saved agent:prime:main => container alpine:3.21,
+// restarted in Full, Chat open idle.
+//
+// The card is the exact-effect approval (askuser.WaitExact, frontend AskUserDialog's `exact`
+// branch): a security title of its own, the complete change text in the card's one exact block,
+// and only "Approve this action" / "Deny" answer it. It is host-only: internal/askuser's
+// pending(remote) leaves exact questions out and cmd/gormlin/remote_view_session.go stamps the
+// LAN viewer "phone". So the harness's page must never carry it (checked here while the card is
+// up: non-disclosure, and no fallback where the host answers for the viewer), and the decision is
+// made in the app's own window on the Xvfb display: xdotool clicks the card's buttons and an
+// scrot picture of that window is kept as the evidence a person reads. It must show "Approve this
+// security settings change?", one change line for agent:prime:main from its explicit container
+// image to the host OS, and Approve this action / Deny.
+//
+// Getter proves the row; setting os asks with agent, prior image and host change; Deny changes
+// nothing (settings.json + fresh getter); Approve applies and reads back os; restore container
+// alpine:3.21 is explicitly approved too. Every tool answer is counted new in the mock log,
+// never stale.
 import fs from 'node:fs';
 import path from 'node:path';
+import { sleep } from './lib.mjs';
+import { hostWindow } from './host-window.mjs';
 import { requireAll, sendPrompt, untilTrue } from './scenarios.mjs';
 
 const AGENT = 'agent:prime:main';
@@ -45,18 +55,13 @@ export async function sandboxApproval(ctx) {
   };
   const rowFor = (rows, agent) => (Array.isArray(rows) ? rows.find((r) => r && r.agent === agent) : undefined);
   const otherRows = (rows, agent) => (Array.isArray(rows) ? rows.filter((r) => r && r.agent !== agent) : []);
-  // The card's one changed row reads `sandbox "<id>": <before> => <after>`; the words around it may change,
-  // so only the two sides of the arrow are compared, by meaning (mode, image, host effect).
-  const sides = (text) => {
-    const m = /sandbox\s+["'\u201c]?agent:prime:main["'\u201d]?\s*:\s*([\s\S]*?)=>\s*([\s\S]*)$/i.exec(text || '');
-    return m ? { from: m[1], to: m[2] } : null;
-  };
-  const oneChange = (text) => (String(text).match(/=>/g) || []).length === 1;
-  const isContainer = (side) => Boolean(side) && /container/i.test(side) && side.includes(IMAGE);
-  const isHostOs = (side) => Boolean(side) && /\bos\b/i.test(side) && /host/i.test(side) && /unconfined/i.test(side) && !side.includes(IMAGE);
   const rowIs = (rows, agent, mode, image) => { const row = rowFor(rows, agent); return Boolean(row) && row.mode === mode && (mode === 'container' ? row.image === image : !row.image); };
+  const sameSandbox = (read, mode, image) => read?.standing_agent_id === AGENT && read?.explicit?.agent === AGENT
+    && read?.explicit?.mode === mode && (mode === 'container' ? read?.explicit?.image === image : !read?.explicit?.image)
+    && read?.effective?.mode === mode && (mode !== 'container' || read?.effective?.image === image);
 
-  // Counts every card the page ever shows, so one that came and went is seen too.
+  // Counts every card the harness's page ever shows, so one that came and went is seen too. The
+  // count must not move: an exact card is never the LAN viewer's to show.
   await ctx.page.evaluate(() => {
     const seen = new Set();
     window.sandboxApprovalCardsShown = () => seen.size;
@@ -69,22 +74,10 @@ export async function sandboxApproval(ctx) {
   });
   const cardsShown = () => ctx.page.evaluate(() => window.sandboxApprovalCardsShown());
   const allCards = ctx.page.locator('.askUserDialog');
-  const card = allCards.last(); // the newest dialog; a strict locator would fail on two
-  // The exact-effect card: heading in .gormlin-modal-title, complete change in its one
-  // exact block, answers only through the Approve/Deny buttons it renders.
-  const exactBlock = () => card.locator('pre.askUserDialog__url').first();
-  const cardTitle = () => card.locator('.gormlin-modal-title').first().innerText().catch(() => '');
-  const cardExact = async () => (((await exactBlock().count().catch(() => 0)) > 0)
-    ? (await exactBlock().innerText().catch(() => '')).trim() : '');
-  const buttonCount = (name) => card.getByRole('button', { name, exact: true }).count().catch(() => -1);
-  const choiceCount = () => card.locator('fieldset.askUserDialog__choices').count().catch(() => -1);
-  const inputCount = () => card.locator('input[type="radio"], input[type="checkbox"]').count().catch(() => -1);
-  const readCard = async () => ({ title: await cardTitle(), exactText: await cardExact(),
-    text: await card.innerText().catch(() => '') });
-  const answerCard = async (label) => {
-    await card.getByRole('button', { name: label, exact: true }).click();
-  };
-
+  // The app's own window, where the card is: pictures, clicks and how far the picture moved.
+  const win = await hostWindow(ctx);
+  const turnEnded = async (doneBefore) => untilTrue(async () => (await ctx.page.getByText('calls-done', { exact: true }).count()) > doneBefore,
+    30000, 'the turn ended').catch(() => {});
   // A getter: one agents sandbox_get call, wait for its new answer and the turn's end.
   const callGetter = async (label) => {
     const before = answers().length;
@@ -92,159 +85,196 @@ export async function sandboxApproval(ctx) {
     await sendPrompt(ctx, calls({ name: 'agents', args: { action: 'sandbox_get', standing_agent_id: AGENT } }));
     const got = await untilTrue(() => answers().length >= before + 1, 60000, `${label}: the agents tool result reached the model`)
       .then(() => true, () => false);
-    await untilTrue(async () => (await ctx.page.getByText('calls-done', { exact: true }).count()) > doneBefore,
-      30000, `${label}: the turn ended`).catch(() => {});
-    return { got, answer: got ? answers().slice(before)[0] : null };
+    await turnEnded(doneBefore);
+    return { got, answer: got ? answers().slice(before)[0] : null, read: parseJson(got ? answers().slice(before)[0] : '') };
   };
-  // A setter request: send it and wait for its own new Ask card (or show it did not come).
-  const sendSetter = async (label, args) => {
+  const readBack = async (label) => {
+    const got = await callGetter(label);
+    return { ...got, revision: got.read && Number.isInteger(got.read.revision) ? got.read.revision : null };
+  };
+  // After an answer: wait for the new tool answer and the turn's end.
+  const finishSetter = async (ask, label) => {
+    const got = await untilTrue(() => answers().length >= ask.beforeAnswers + 1, 60000,
+      `${label}: the agents tool result reached the model`).then(() => true, () => false);
+    await turnEnded(ask.doneBefore);
+    return { got, answer: got ? answers().slice(ask.beforeAnswers)[0] : '' };
+  };
+  // What the harness's page must show of a card it may not have: nothing. The change's own words
+  // (the exact block's "=>" and "unconfined", the agent's quoted row) must not reach it either.
+  const silence = async (before) => {
+    const text = await ctx.page.evaluate(() => document.body.innerText).catch(() => '');
+    const fields = {
+      remote_cards: await allCards.count().catch(() => -1),
+      remote_cards_shown: await cardsShown(),
+      remote_exact_blocks: await ctx.page.locator('pre.askUserDialog__url').count().catch(() => -1),
+      remote_approve_buttons: await ctx.page.getByRole('button', { name: 'Approve this action', exact: true }).count().catch(() => -1),
+      remote_deny_buttons: await ctx.page.getByRole('button', { name: 'Deny', exact: true }).count().catch(() => -1),
+      remote_names_the_change: /unconfined|=>|sandbox "/.test(text),
+    };
+    return { fields, required: {
+      'the LAN viewer showed no question card at all': fields.remote_cards === 0 && fields.remote_cards_shown === before,
+      'the LAN viewer had no exact block and no Approve this action / Deny button': fields.remote_exact_blocks === 0
+        && fields.remote_approve_buttons === 0 && fields.remote_deny_buttons === 0,
+      'the LAN viewer never named the change (nothing fell back to it)': !fields.remote_names_the_change,
+    } };
+  };
+  // One setter request. The card comes up in the app's own window and nothing answers the tool
+  // until a click lands on it; the picture of the card is kept as evidence under a clear name.
+  const askOnHost = async (label, args) => {
     const beforeAnswers = answers().length;
     const doneBefore = await ctx.page.getByText('calls-done', { exact: true }).count();
     const cardsBefore = await cardsShown();
     const mark = ctx.log.mark();
+    win.find();
+    const picture = path.join(ctx.outDir, `host-window-${label}.png`);
+    await win.keep(win.capture(picture));
     await sendPrompt(ctx, calls({ name: 'agents', args }));
-    let cardSeen = true;
-    await untilTrue(async () => (await cardsShown()) > cardsBefore && await card.isVisible(),
-      60000, `${label}: the Ask card appeared`).catch(() => { cardSeen = false; });
-    // The exact block is filled by the same render; wait for its text so a card read is never half a card.
-    if (cardSeen) await untilTrue(async () => (await cardExact()) !== '', 15000,
-      `${label}: the complete change text appeared`).catch(() => {});
-    const shown = cardSeen ? await readCard() : { title: '', exactText: '', text: '' };
-    return { beforeAnswers, doneBefore, cardsBefore, mark, cardSeen, ...shown };
+    const shown = await win.waitCard(picture);
+    const evidence = path.join(ctx.outDir, `approval-${label}-host-card.png`);
+    if (shown) fs.copyFileSync(picture, evidence);
+    const { fields, required } = await silence(cardsBefore);
+    const answered = answers().length - beforeAnswers;
+    return { label, picture, evidence, shown, beforeAnswers, doneBefore, cardsBefore, mark, fields, required, answered };
   };
-  // After the operator answers: wait for the new tool answer and the turn's end.
-  const finishSetter = async (pending, label) => {
-    const got = await untilTrue(() => answers().length >= pending.beforeAnswers + 1, 60000,
-      `${label}: the agents tool result reached the model`).then(() => true, () => false);
-    await untilTrue(async () => (await ctx.page.getByText('calls-done', { exact: true }).count()) > pending.doneBefore,
-      30000, `${label}: the turn ended`).catch(() => {});
-    return { got, answer: got ? answers().slice(pending.beforeAnswers)[0] : '' };
+  // The click that answers a card. A null offset clicks the filled button itself (the card's
+  // primary answer); a number clicks that many px right of the button's right edge, where the
+  // neutral button one --space-md (12 px) gap further right is "Deny" (about 70 px wide, so 48 is
+  // well inside it). Overshooting reaches Dismiss, which declines as well; a click in the gap
+  // changes nothing, so the offsets are tried until the tool answers.
+  const decide = async (ask, offsets) => {
+    const [box] = await win.primary(ask.picture);
+    if (!box) throw new Error(`${ask.label}: no filled button on the card in the app's window (${ask.evidence})`);
+    const answered = (ms) => untilTrue(() => answers().length > ask.beforeAnswers, ms, `${ask.label}: the tool result`)
+      .then(() => true, () => false);
+    for (const dx of offsets) {
+      const x = Math.round(dx === null ? box.left + box.width / 2 : box.right + dx);
+      const y = Math.round((box.top + box.bottom) / 2);
+      console.log(`sandbox-approval ${ask.label}: clicking (${x}, ${y}) in window ${win.win.id}`);
+      win.click(x, y);
+      if (await answered(8000)) return { box, x, y, dx };
+      // Still no answer: either the card is up and the click missed it, or the click answered and
+      // the answer is still on its way (the window is back to the page by then).
+      if ((await win.moved(win.capture(ask.picture))) < 0.75) {
+        if (await answered(30000)) return { box, x, y, dx };
+        throw new Error(`${ask.label}: the card left the window without answering the tool (clicked ${x},${y}; ${ask.evidence})`);
+      }
+    }
+    throw new Error(`${ask.label}: no click on the card answered it (tried +${offsets.join(', +')} px right of the filled button; ${ask.evidence})`);
   };
+
   // Preconditions: the Admin-saved row is on disk, Chat is open at Full tier and idle.
   const initialRows = storedRows();
   const tierFull = await ctx.page.getByRole('button', { name: /^Permission tier: Full/ }).isVisible().catch(() => false);
   const composerVisible = await ctx.page.getByLabel('Message', { exact: true }).isVisible().catch(() => false);
   const openCards = await allCards.count().catch(() => 0);
+  const window = win.find();
+  // A card already up would show its filled button, and its scrim would be in the picture the
+  // first card is compared against.
+  const before = path.join(ctx.outDir, 'host-window-precondition.png');
+  await win.keep(win.capture(before));
+  const hostCards = await win.primary(before);
   stage('precondition', {
     stored_sandboxes: storedSummary(),
     permission_tier_full: tierFull,
     chat_composer_visible: composerVisible,
     open_ask_cards: openCards,
+    host_cards_open: hostCards.length,
+    host_window: `id=${window.id} ${window.width}x${window.height} at ${window.x},${window.y}`,
+    host_window_before: before,
+    capture_tool: win.tool,
   }, {
     'Admin saved agent:prime:main container alpine:3.21 in settings.json': rowIs(initialRows, AGENT, 'container', IMAGE),
     'Chat is at Full permission tier': tierFull,
     'Chat is open': composerVisible,
     'no question card is already open': openCards === 0,
+    'no card is already up in the app\'s own window': hostCards.length === 0,
+    'the app has a window on the display to answer the card in': window.id > 0 && window.width > 400 && window.height > 300,
+    'the display can be pictured with scrot or ImageMagick import': win.tool !== null,
   });
   await ctx.shot('approval-precondition');
   // 1. The getter must report the saved container and image.
-  const first = await callGetter('sandbox_get initial');
-  const initialRead = parseJson(first.answer || '');
-  const initialRevision = initialRead && Number.isInteger(initialRead.revision) ? initialRead.revision : null;
+  const first = await readBack('sandbox_get initial');
+  const initialRevision = first.revision;
   stage('get-initial', {
     tool_result: first.answer,
-    explicit: initialRead?.explicit,
-    effective: initialRead?.effective,
-    revision: initialRead?.revision,
+    explicit: first.read?.explicit,
+    effective: first.read?.effective,
+    revision: first.revision,
   }, {
     'the getter tool result reached the model': first.got,
-    'sandbox_get names the agent and its explicit container row': initialRead?.standing_agent_id === AGENT
-      && initialRead?.explicit?.agent === AGENT && initialRead?.explicit?.mode === 'container' && initialRead?.explicit?.image === IMAGE,
-    'the effective sandbox is container alpine:3.21': initialRead?.effective?.mode === 'container' && initialRead?.effective?.image === IMAGE,
+    'sandbox_get names the agent and its explicit container row': first.read?.explicit?.agent === AGENT
+      && first.read?.explicit?.mode === 'container' && first.read?.explicit?.image === IMAGE,
+    'the effective sandbox is container alpine:3.21': sameSandbox(first.read, 'container', IMAGE),
     'the getter reported a configuration revision': initialRevision !== null,
   });
   await ctx.shot('approval-get-initial');
-  // 2. Ask for os: the card must name the agent, the prior image and the host change; Deny it.
+  // 2. Ask for os: the card must come up in the app's own window, name the agent, the prior image
+  // and the host change. Deny it there.
   const osRequest = { action: 'sandbox_set', standing_agent_id: AGENT, sandbox_mode: 'os' };
-  const denyAsk = await sendSetter('os deny card', osRequest);
-  const denyApprovals = await buttonCount('Approve this action');
-  const denyDenies = await buttonCount('Deny');
-  const denyChoices = await choiceCount();
-  const denyInputs = await inputCount();
-  const denyTyped = await buttonCount('Type your own');
+  const denyAsk = await askOnHost('os-deny', osRequest);
   stage('os-card-deny', {
-    card_shown: denyAsk.cardSeen,
-    card_title: denyAsk.title,
-    card_details: denyAsk.exactText,
-    card_text: denyAsk.text,
-    approve_button: denyApprovals,
-    deny_button: denyDenies,
-    choice_sets: denyChoices,
-    choice_inputs: denyInputs,
-    typed_button: denyTyped,
+    host_card: denyAsk.evidence,
+    ...denyAsk.fields,
+    tool_answered_before_the_click: denyAsk.answered,
   }, {
-    'the Ask card appeared for sandbox_set os': denyAsk.cardSeen,
-    'the card carries a security title of its own, not the change rows': denyAsk.title.trim().length > 0
-      && /security/i.test(denyAsk.title) && !denyAsk.title.includes('=>'),
-    'the card names the agent': denyAsk.text.includes(AGENT),
-    'the complete change sits in the card exact block, not in the title': denyAsk.exactText.length > 0
-      && denyAsk.exactText.includes(AGENT) && oneChange(denyAsk.exactText),
-    'the exact block shows the prior container image alpine:3.21 as the before side': isContainer(sides(denyAsk.exactText)?.from),
-    'the exact block states the proposed change as the host OS sandbox, unconfined at Full access': isHostOs(sides(denyAsk.exactText)?.to),
-    'the card names the agents-tool source and the security settings': denyAsk.text.includes('agents-tool') && /security/i.test(denyAsk.text),
-    'the card lists exactly one changed row': oneChange(denyAsk.text),
-    'the card offers Approve this action and Deny': denyApprovals > 0 && denyDenies > 0,
-    'nothing else answers it: no option list, no choice input, no typed answer': denyChoices === 0 && denyInputs === 0 && denyTyped === 0,
-    'the exact block lists no unrelated rule or egress change': !/(?:^|\n)[+~-] rule /.test(denyAsk.exactText) && !denyAsk.exactText.includes('egress:'),
+    'the exact card came up in the app\'s own window': denyAsk.shown,
+    ...denyAsk.required,
+    'the agents tool was still waiting for the operator while the card was up': denyAsk.answered === 0,
   });
   await ctx.shot('approval-os-deny-card');
-  await answerCard('Deny');
+  const denyClick = denyAsk.shown ? await decide(denyAsk, [48, 36, 60]) : null;
   const denyDone = await finishSetter(denyAsk, 'os deny');
+  await sleep(500);
+  const denyGone = await win.moved(win.capture(denyAsk.picture));
+  fs.copyFileSync(denyAsk.picture, path.join(ctx.outDir, 'approval-os-deny-host-after.png'));
   const afterDenyRows = storedRows();
   const denyLogs = ctx.log.after(denyAsk.mark);
   const declined = denyLogs.find((r) => r.msg === 'security edit declined') || null;
-  const setFailed = denyLogs.find((r) => /^agent\.sandbox_set /.test(r.msg || '') && r.msg !== 'agent.sandbox_set applied') || null;
-  const appliedDuringDeny = denyLogs.find((r) => r.msg === 'security settings committed' || r.msg === 'agent.sandbox_set applied'
-    || (r.msg === 'configuration action committed' && r.outcome === 'applied')) || null;
+  const appliedDuringDeny = denyLogs.find((r) => r.msg === 'security settings committed' || r.msg === 'agent.sandbox_set applied') || null;
   stage('os-denied', {
+    clicked: denyClick ? `${denyClick.x},${denyClick.y} (+${denyClick.dx} px right of the filled ${denyClick.box.width}x${denyClick.box.height} button at ${denyClick.box.left},${denyClick.box.top})` : 'no click',
     tool_result: denyDone.answer,
     decline_receipt: declined ? `source=${declined.source} cause=${declined.cause}` : 'no security edit declined receipt',
-    set_failed_receipt: setFailed ? `${setFailed.msg} outcome=${setFailed.outcome} cause=${setFailed.cause}` : 'no agent.sandbox_set receipt',
     stored_sandboxes: storedSummary(),
   }, {
     'the declined tool result reached the model': denyDone.got,
     'the tool result says the sandbox was not changed because the operator did not allow it': /not changed/i.test(denyDone.answer)
       && /did not allow|not approved|declined/i.test(denyDone.answer),
     'the host logged the security edit declined from agents-tool': declined?.source === 'agents-tool',
+    'the operator answered the card (selected) rather than dismissing it': /did not allow it \(selected\)/.test(declined?.cause || ''),
     'nothing was applied': !appliedDuringDeny,
+    'the card left the app\'s window after the click': denyGone >= 0 && denyGone < 0.75,
     'settings.json config.Security.sandboxes is unchanged': rowsEqual(afterDenyRows, initialRows) && rowIs(afterDenyRows, AGENT, 'container', IMAGE),
   });
   await ctx.shot('approval-os-denied');
   // Independent getter after Deny: still the saved container row, same revision.
-  const second = await callGetter('sandbox_get after deny');
-  const denyRead = parseJson(second.answer || '');
+  const second = await readBack('sandbox_get after deny');
   stage('get-after-deny', {
     tool_result: second.answer,
-    explicit: denyRead?.explicit,
-    effective: denyRead?.effective,
-    revision: denyRead?.revision,
-    revision_same_as_initial: denyRead?.revision === initialRevision,
-    tool_result_chars: (second.answer || '').length,
+    explicit: second.read?.explicit,
+    effective: second.read?.effective,
+    revision: second.revision,
+    revision_same_as_initial: second.revision === initialRevision,
   }, {
     'the independent getter result reached the model': second.got,
-    'sandbox_get still reports container alpine:3.21': denyRead?.standing_agent_id === AGENT
-      && denyRead?.explicit?.agent === AGENT && denyRead?.explicit?.mode === 'container' && denyRead?.explicit?.image === IMAGE
-      && denyRead?.effective?.mode === 'container' && denyRead?.effective?.image === IMAGE,
-    'the configuration revision did not move backwards': Number.isInteger(denyRead?.revision) && denyRead.revision >= initialRevision,
+    'sandbox_get still reports container alpine:3.21': sameSandbox(second.read, 'container', IMAGE),
+    'the configuration revision did not move backwards': Number.isInteger(second.revision) && second.revision >= initialRevision,
   });
-  // 3. The same request, allowed: os is applied, read back and stored.
-  const allowAsk = await sendSetter('os allow card', osRequest);
-  const allowApprovals = await buttonCount('Approve this action');
+  // 3. The same request, allowed in the app's window: os is applied, read back and stored.
+  const allowAsk = await askOnHost('os-allow', osRequest);
+  const allowClick = allowAsk.shown ? await decide(allowAsk, [null]) : null;
   stage('os-card-allow', {
-    card_shown: allowAsk.cardSeen,
-    card_title: allowAsk.title,
-    card_details: allowAsk.exactText,
-    approve_button: allowApprovals,
+    host_card: allowAsk.evidence,
+    ...allowAsk.fields,
+    tool_answered_before_the_click: allowAsk.answered,
   }, {
-    'the same request raised a new Ask card': allowAsk.cardSeen && (await cardsShown()) > allowAsk.cardsBefore,
-    'the card still names the agent, the prior container image and the proposed host OS change': allowAsk.text.includes(AGENT)
-      && isContainer(sides(allowAsk.exactText)?.from) && isHostOs(sides(allowAsk.exactText)?.to) && oneChange(allowAsk.exactText),
-    'the operator reads the identical exact change text as the declined card': allowAsk.exactText.length > 0
-      && allowAsk.exactText === denyAsk.exactText,
-    'the card offers Approve this action': allowApprovals > 0,
+    'the same request raised a new card in the app\'s own window': allowAsk.shown && allowAsk.answered === 0,
+    ...allowAsk.required,
+    'the card has the shape of the one denied: the same filled button in the same place': Boolean(allowClick && denyClick)
+      && Math.abs(allowClick.box.left - denyClick.box.left) <= 2 && Math.abs(allowClick.box.top - denyClick.box.top) <= 2
+      && allowClick.box.width === denyClick.box.width && allowClick.box.height === denyClick.box.height,
   });
   await ctx.shot('approval-os-allow-card');
-  await answerCard('Approve this action');
   const allowDone = await finishSetter(allowAsk, 'os allow');
   const osRead = parseJson(allowDone.answer || '');
   const osLogs = ctx.log.after(allowAsk.mark);
@@ -253,6 +283,7 @@ export async function sandboxApproval(ctx) {
   const osApplied = osLogs.find((r) => r.msg === 'agent.sandbox_set applied') || null;
   const afterOsRows = storedRows();
   stage('os-applied', {
+    clicked: allowClick ? `${allowClick.x},${allowClick.y} on the filled button` : 'no click',
     tool_result: allowDone.answer,
     approval_receipt: osApproved ? `source=${osApproved.source} command_id=${osApproved.command_id}` : 'no security edit approved receipt',
     commit_receipt: osCommitted ? `source=${osCommitted.source} resulting_revision=${osCommitted.resulting_revision} sandboxes=${osCommitted.sandboxes}` : 'no security settings committed receipt',
@@ -260,9 +291,7 @@ export async function sandboxApproval(ctx) {
     stored_sandboxes: storedSummary(),
   }, {
     'the allowed tool result reached the model': allowDone.got,
-    'the setter reply reports the explicit and effective os sandbox for the agent': osRead?.standing_agent_id === AGENT
-      && osRead?.explicit?.agent === AGENT && osRead?.explicit?.mode === 'os' && !osRead?.explicit?.image
-      && osRead?.effective?.mode === 'os',
+    'the setter reply reports the explicit and effective os sandbox for the agent': sameSandbox(osRead, 'os'),
     'the reply has no consumer errors': !osRead?.consumer_errors?.length,
     'the reply revision moved forward': Number.isInteger(osRead?.revision) && osRead.revision > initialRevision,
     'the host logged the approved agents-tool Security edit and the applied set': osApproved?.source === 'agents-tool'
@@ -272,37 +301,29 @@ export async function sandboxApproval(ctx) {
   });
   await ctx.shot('approval-os-applied');
   // Fresh readback of the applied OS sandbox.
-  const third = await callGetter('sandbox_get after os');
-  const osGetterRead = parseJson(third.answer || '');
+  const third = await readBack('sandbox_get after os');
   stage('get-after-os', {
     tool_result: third.answer,
-    explicit: osGetterRead?.explicit,
-    effective: osGetterRead?.effective,
-    revision: osGetterRead?.revision,
+    explicit: third.read?.explicit,
+    effective: third.read?.effective,
+    revision: third.revision,
   }, {
     'the fresh readback reached the model': third.got,
-    'sandbox_get reports explicit and effective os after Allow': osGetterRead?.standing_agent_id === AGENT
-      && osGetterRead?.explicit?.agent === AGENT && osGetterRead?.explicit?.mode === 'os' && !osGetterRead?.explicit?.image
-      && osGetterRead?.effective?.mode === 'os',
-    'the fresh readback is at or past the applied revision': Number.isInteger(osGetterRead?.revision) && osGetterRead.revision >= osRead?.revision,
+    'sandbox_get reports explicit and effective os after Allow': sameSandbox(third.read, 'os'),
+    'the fresh readback is at or past the applied revision': Number.isInteger(third.revision) && third.revision >= osRead?.revision,
   });
-  // 4. Restore container alpine:3.21 under its own explicit Allow.
-  const restoreRequest = { action: 'sandbox_set', standing_agent_id: AGENT, sandbox_mode: 'container', sandbox_image: IMAGE };
-  const restoreAsk = await sendSetter('restore card', restoreRequest);
-  const restoreApprovals = await buttonCount('Approve this action');
+  // 4. Restore container alpine:3.21 under its own explicit Allow in the app's window.
+  const restoreAsk = await askOnHost('restore', { action: 'sandbox_set', standing_agent_id: AGENT, sandbox_mode: 'container', sandbox_image: IMAGE });
+  const restoreClick = restoreAsk.shown ? await decide(restoreAsk, [null]) : null;
   stage('restore-card', {
-    card_shown: restoreAsk.cardSeen,
-    card_title: restoreAsk.title,
-    card_details: restoreAsk.exactText,
-    approve_button: restoreApprovals,
+    host_card: restoreAsk.evidence,
+    ...restoreAsk.fields,
+    clicked: restoreClick ? `${restoreClick.x},${restoreClick.y} on the filled button` : 'no click',
   }, {
-    'the restore request raised a new Ask card': restoreAsk.cardSeen && (await cardsShown()) > restoreAsk.cardsBefore,
-    'the card names the agent, the prior host OS sandbox and the proposed container image': restoreAsk.text.includes(AGENT)
-      && isHostOs(sides(restoreAsk.exactText)?.from) && isContainer(sides(restoreAsk.exactText)?.to) && oneChange(restoreAsk.exactText),
-    'the card offers Approve this action': restoreApprovals > 0,
+    'the restore request raised a new card in the app\'s own window': restoreAsk.shown && restoreAsk.answered === 0,
+    ...restoreAsk.required,
   });
   await ctx.shot('approval-restore-card');
-  await answerCard('Approve this action');
   const restoreDone = await finishSetter(restoreAsk, 'restore allow');
   const restoreRead = parseJson(restoreDone.answer || '');
   const restoreLogs = ctx.log.after(restoreAsk.mark);
@@ -318,9 +339,7 @@ export async function sandboxApproval(ctx) {
     stored_sandboxes: storedSummary(),
   }, {
     'the restore tool result reached the model': restoreDone.got,
-    'the setter reply reports the explicit and effective container alpine:3.21 for the agent': restoreRead?.standing_agent_id === AGENT
-      && restoreRead?.explicit?.agent === AGENT && restoreRead?.explicit?.mode === 'container' && restoreRead?.explicit?.image === IMAGE
-      && restoreRead?.effective?.mode === 'container' && restoreRead?.effective?.image === IMAGE,
+    'the setter reply reports the explicit and effective container alpine:3.21 for the agent': sameSandbox(restoreRead, 'container', IMAGE),
     'the reply has no consumer errors': !restoreRead?.consumer_errors?.length,
     'the reply revision moved forward': Number.isInteger(restoreRead?.revision) && restoreRead.revision > osRead?.revision,
     'the host logged the approved agents-tool Security edit and the applied set': restoreApproved?.source === 'agents-tool'
@@ -330,20 +349,17 @@ export async function sandboxApproval(ctx) {
   });
   await ctx.shot('approval-restore-applied');
   // Fresh readback and stored row after the restore.
-  const fourth = await callGetter('sandbox_get final');
-  const finalRead = parseJson(fourth.answer || '');
+  const fourth = await readBack('sandbox_get final');
   stage('get-final', {
     tool_result: fourth.answer,
-    explicit: finalRead?.explicit,
-    effective: finalRead?.effective,
-    revision: finalRead?.revision,
+    explicit: fourth.read?.explicit,
+    effective: fourth.read?.effective,
+    revision: fourth.revision,
     stored_sandboxes: storedSummary(),
   }, {
     'the fresh readback after restore reached the model': fourth.got,
-    'sandbox_get reports container alpine:3.21 again': finalRead?.standing_agent_id === AGENT
-      && finalRead?.explicit?.agent === AGENT && finalRead?.explicit?.mode === 'container' && finalRead?.explicit?.image === IMAGE
-      && finalRead?.effective?.mode === 'container' && finalRead?.effective?.image === IMAGE,
-    'the fresh readback is at or past the restored revision': Number.isInteger(finalRead?.revision) && finalRead.revision >= restoreRead?.revision,
+    'sandbox_get reports container alpine:3.21 again': sameSandbox(fourth.read, 'container', IMAGE),
+    'the fresh readback is at or past the restored revision': Number.isInteger(fourth.revision) && fourth.revision >= restoreRead?.revision,
     'settings.json still holds the restored container row': rowIs(storedRows(), AGENT, 'container', IMAGE),
   });
   await ctx.shot('approval-get-final');
