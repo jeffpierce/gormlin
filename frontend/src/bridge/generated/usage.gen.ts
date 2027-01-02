@@ -295,6 +295,7 @@ export interface UsageAttemptView {
   readonly coverage: string;
   readonly reason: string;
   readonly stop_reason?: StopReason;
+  readonly guide_tokens?: number;
   readonly observed_destination?: ObservedDestination;
   readonly counters: UsageCounters;
   readonly evidence_count: number;
