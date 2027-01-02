@@ -1,12 +1,17 @@
 // An agent set in Admin > Tools & Sandbox to run commands in a container really runs them in Docker:
 // Alpine's /etc/alpine-release and Docker's /.dockerenv are there, /workspace is the chat's git
-// project, and proof.txt the container writes appears on the host. A sandbox row added without Save
-// is gone after leaving Admin; repeated and Saved it survives an app restart. Under Project access
-// the host refuses the command (no host fallback) and the distinct marker is absent.
+// project, and proof.txt the container writes appears on the host. Admin shows the container runtime
+// Ready on its own check and after Refresh. The sandbox override is chosen by exact roster id
+// (agent:prime:main), Container and the image, saved with Save sandbox override, confirmed from the
+// panel's fresh readback (status, settings.json, list) and kept across leaving Admin and an app
+// restart. The real agents tool Ask card (agent-sandbox-approval.mjs) then asks before any change
+// and restores the row. Under Project access the host refuses the command (no host fallback) and
+// the distinct marker is absent.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { admin } from './local-model.mjs';
+import { sandboxApproval } from './agent-sandbox-approval.mjs';
 import { choose } from './send-after-access.mjs';
 import { requireAll, sendPrompt, untilLine, untilTrue } from './scenarios.mjs';
 
@@ -15,13 +20,16 @@ const IMAGE = 'alpine:3.21';
 const PROOF_MARKER = 'AGENT_CONTAINER_PROOF';
 const REFUSAL_MARKER = 'PROJECT_REFUSAL_MARKER_AGENT_CONTAINER';
 const calls = (...list) => `WITNESS_CALLS ${JSON.stringify(list)}`;
+const RUNTIME_SETTLED = /Ready:\s*docker\b|No container runtime:|engine is unavailable:|could not be checked\./;
+const RUNTIME_READY = /Ready:\s*docker\b/;
 
 export async function agentContainer(ctx) {
-  const { page } = ctx;
+  let { page } = ctx;
   const project = path.join(path.dirname(ctx.mockLog), 'container-project');
   fs.rmSync(project, { recursive: true, force: true });
   execFileSync('git', ['init', '-q', project]); // a git project outside the data root, like work-folder
   await ctx.restartApp(undefined, { cwd: project });
+  ({ page } = ctx);
 
   const mockRows = () => fs.readFileSync(ctx.mockLog, 'utf8').split('\n').filter(Boolean)
     .map((l) => { try { return JSON.parse(l); } catch { return {}; } });
@@ -41,18 +49,22 @@ export async function agentContainer(ctx) {
   };
   await openTools();
 
-  // Container runtime: what Admin first read, then its own Refresh, which must find Docker.
+  // Container runtime: the panel's own check on open, then its Refresh button, must each show Ready.
   const runtimeCard = page.locator('.adminRuntime__card')
     .filter({ has: page.getByRole('heading', { name: 'Container runtime', exact: true }) });
   await runtimeCard.waitFor({ timeout: 30000 });
   const runtimeText = async () => (await runtimeCard.innerText()).replace(/\s+/g, ' ').trim();
-  await untilTrue(async () => /Detected |No container runtime:/.test(await runtimeText()), 15000, 'the runtime card left its loading line').catch(() => {});
+  await untilTrue(async () => RUNTIME_SETTLED.test(await runtimeText()), 30000, 'the runtime card left its checking line').catch(() => {});
   const initialRuntime = await runtimeText();
   const bootReceipt = ctx.log.all().filter((r) => r.msg === 'sandbox.container.detected' || r.msg === 'sandbox.container.unavailable').pop() || null;
+  const bootCheck = ctx.log.all().filter((r) => r.msg === 'container runtime refresh requested from Admin').pop() || null;
   const receiptWords = (r) => (r ? [r.msg, r.runtime && `runtime=${r.runtime}`, r.version && `version=${r.version}`,
     r.path && `path=${r.path}`, r.available !== undefined && `available=${r.available}`, r.cause && `cause=${r.cause}`].filter(Boolean).join(' ') : 'none');
-  stage('runtime-initial', { card: initialRuntime, boot_receipt: receiptWords(bootReceipt) },
-    { 'the runtime card reported a status': /Detected |No container runtime:/.test(initialRuntime) });
+  const checkWords = (r) => (r ? `available=${r.available} runtime=${r.runtime || ''} cause=${r.cause || ''}` : 'none');
+  stage('runtime-initial', { card: initialRuntime, detection_receipt: receiptWords(bootReceipt), admin_check_line: checkWords(bootCheck) }, {
+    'the initial runtime check shows Ready with docker': RUNTIME_READY.test(initialRuntime),
+    'the host log records the initial check detecting docker': bootReceipt?.msg === 'sandbox.container.detected' && bootReceipt.runtime === 'docker',
+  });
   await ctx.shot('runtime-initial');
 
   const tRefresh = ctx.log.mark();
@@ -60,15 +72,16 @@ export async function agentContainer(ctx) {
   const refreshReceipt = await untilLine(ctx, tRefresh,
     (r) => r.msg === 'sandbox.container.detected' || r.msg === 'sandbox.container.unavailable', 30000);
   const adminRefresh = ctx.log.after(tRefresh).find((r) => r.msg === 'container runtime refresh requested from Admin') || null;
-  await runtimeCard.getByText('Detection re-run.').waitFor({ timeout: 10000 }).catch(() => {});
+  await untilTrue(async () => RUNTIME_READY.test(await runtimeText()), 30000, 'the runtime card showed Ready after Refresh').catch(() => {});
   const refreshedRuntime = await runtimeText();
   stage('runtime-refresh', {
     card: refreshedRuntime,
     detection_receipt: receiptWords(refreshReceipt),
-    admin_refresh_line: adminRefresh ? `available=${adminRefresh.available} runtime=${adminRefresh.runtime || ''} cause=${adminRefresh.cause || ''}` : 'none',
+    admin_refresh_line: checkWords(adminRefresh),
   }, {
+    'Refresh sent a new check to the host': Boolean(adminRefresh) && adminRefresh.available === true && adminRefresh.runtime === 'docker',
     'Refresh detected Docker': refreshReceipt?.msg === 'sandbox.container.detected' && refreshReceipt.runtime === 'docker',
-    'the runtime card shows Docker after Refresh': /Detected\s+docker/.test(refreshedRuntime),
+    'the runtime card shows Ready with docker after Refresh': RUNTIME_READY.test(refreshedRuntime),
   });
   await ctx.shot('runtime-refreshed');
 
@@ -83,34 +96,64 @@ export async function agentContainer(ctx) {
     return Array.isArray(raw) && raw.some((r) => r.agent === AGENT && r.mode === 'container' && r.image === IMAGE);
   };
 
-  const sandboxCard = page.locator('.adminRuntime__card')
+  // Built from the current page each time: a restart replaces the page, so none of these is kept.
+  // The form's own fields are found by their label words inside the fieldset (its Mode select is
+  // not the egress card's), not by exact wording.
+  const sandboxCard = () => page.locator('.adminRuntime__card')
     .filter({ has: page.getByRole('heading', { name: 'Agent sandboxes', exact: true }) });
-  const boxForm = sandboxCard.getByRole('group', { name: 'Add a sandbox row' });
+  const boxForm = () => sandboxCard().getByRole('group', { name: /sandbox override/i });
+  const boxAgent = () => boxForm().getByLabel(/agent/i);
+  const boxMode = () => boxForm().getByLabel(/mode/i);
+  const boxImage = () => boxForm().getByLabel(/image/i);
+  const boxSave = () => boxForm().getByRole('button', { name: /save sandbox override/i });
   const uiRows = async () => {
-    const list = sandboxCard.locator('ul.adminRuntime__list li');
+    const list = sandboxCard().locator('ul.adminRuntime__list li');
     const rows = [];
     for (let i = 0; i < await list.count(); i++) rows.push((await list.nth(i).innerText()).replace(/\s+/g, ' ').trim());
     return rows;
   };
   const hasUiRow = (rows) => rows.some((t) => t.includes(AGENT) && t.includes('Container') && t.includes(IMAGE));
-  const addBox = async () => {
-    await boxForm.getByLabel('Agent', { exact: true }).fill(AGENT);
-    await boxForm.getByLabel('Mode', { exact: true }).selectOption('container');
-    await boxForm.getByLabel('Image', { exact: true }).fill(IMAGE);
-    await boxForm.getByRole('button', { name: 'Add sandbox row', exact: true }).click();
-    await untilTrue(async () => hasUiRow(await uiRows()), 10000, 'the draft sandbox row is listed');
-  };
 
-  // Add the row without Save, then leave Admin and come back to see what was stored or kept on screen.
-  await addBox();
-  const draftUi = await uiRows();
-  stage('add-without-save', {
-    ui_rows: draftUi,
+  // Choose the exact roster agent id, Container and the image, then Save sandbox override (no
+  // draft row and no separate Save security settings: this save applies and reads back itself).
+  const agentOptions = await boxAgent().locator('option').evaluateAll((els) => els.map((e) => e.value));
+  await boxAgent().selectOption(AGENT);
+  await boxMode().selectOption('container');
+  await boxImage().fill(IMAGE);
+  const chosen = { agent: await boxAgent().inputValue(), mode: await boxMode().inputValue(), image: await boxImage().inputValue() };
+  const tSave = ctx.log.mark();
+  await boxSave().click();
+  const statusLoc = boxForm().getByRole('status');
+  const statusShown = await statusLoc.waitFor({ timeout: 30000 }).then(() => true, () => false);
+  const saveText = statusShown ? (await statusLoc.innerText()).trim() : 'NO saved and read back status within 30s';
+  const problemTexts = await sandboxCard().getByRole('alert').allInnerTexts().catch(() => []);
+  const published = await untilLine(ctx, tSave, (r) => r.msg === 'configuration published', 30000);
+  const committed = await untilLine(ctx, tSave, (r) => r.msg === 'configuration action committed', 5000);
+  const securityCommitted = await untilLine(ctx, tSave, (r) => r.msg === 'security settings committed', 5000);
+  const savedUi = await uiRows();
+  stage('sandbox-override-save', {
+    agent_options: agentOptions,
+    chosen: `agent=${chosen.agent} mode=${chosen.mode} image=${chosen.image}`,
+    save_status: saveText,
+    alerts: problemTexts,
+    published: published ? `${published.previous_revision}->${published.revision} source=${published.source}` : 'NO configuration published line within 30s',
+    committed: committed ? `outcome=${committed.outcome} resulting_revision=${committed.resulting_revision} error_code=${committed.error_code || ''}` : 'NO configuration action committed line',
+    security_committed: securityCommitted ? `source=${securityCommitted.source} resulting_revision=${securityCommitted.resulting_revision} sandboxes=${securityCommitted.sandboxes}` : 'NO security settings committed line',
+    ui_rows: savedUi,
     stored_sandboxes: storedSummary(),
-    stored_has_row: hasStoredRow(),
-  }, { 'Add sandbox row shows the row in the draft list': hasUiRow(draftUi) });
-  await ctx.shot('add-without-save');
+  }, {
+    'the exact roster agent id is an option': agentOptions.includes(AGENT),
+    'the form held the exact agent id, container mode and image': chosen.agent === AGENT && chosen.mode === 'container' && chosen.image === IMAGE,
+    'Save sandbox override reports it saved and read back': /saved/i.test(saveText) && /read back/i.test(saveText) && !/not saved|nothing was saved|applied, but|could not/i.test(saveText),
+    'no problem alert is shown': !problemTexts.some((t) => /not saved|could not|Choose|roster|needs the image|whitespace|dash/i.test(t)),
+    'the configuration was published': Boolean(published),
+    'the commit receipt, when logged, says applied': !committed || committed.outcome === 'applied',
+    'settings.json config.Security.sandboxes holds the exact row': hasStoredRow(),
+    'Admin lists the saved row': hasUiRow(savedUi),
+  });
+  await ctx.shot('sandbox-override-save');
 
+  // Leave Admin for Chat and come back: the saved row must still be stored and listed.
   await page.getByRole('tab', { name: 'Chat', exact: true }).click();
   await openTools();
   const backUi = await uiRows();
@@ -121,44 +164,15 @@ export async function agentContainer(ctx) {
     stored_sandboxes: storedSummary(),
     stored_has_row: backStored,
     ui_has_row: backUiHas,
+  }, {
+    'settings.json still holds the exact sandbox row after leaving Admin': backStored,
+    'Admin lists the saved sandbox row again': backUiHas,
   });
-
-  if (!(backStored && backUiHas)) {
-    if (!backUiHas) await addBox();
-    const tSave = ctx.log.mark();
-    await page.getByRole('button', { name: 'Save security settings', exact: true }).click();
-    const statusLoc = page.getByText(/Security settings (saved and )?applied/).first();
-    const statusShown = await statusLoc.waitFor({ timeout: 30000 }).then(() => true, () => false);
-    const saveText = statusShown ? (await statusLoc.innerText()).trim() : 'NO saved/applied status within 30s';
-    const published = await untilLine(ctx, tSave, (r) => r.msg === 'configuration published', 30000);
-    const committed = await untilLine(ctx, tSave, (r) => r.msg === 'configuration action committed', 5000);
-    const savedUi = await uiRows();
-    stage('explicit-save', {
-      save_status: saveText,
-      published: published ? `${published.previous_revision}->${published.revision} source=${published.source}` : 'NO configuration published line within 30s',
-      committed: committed ? `outcome=${committed.outcome} resulting_revision=${committed.resulting_revision} error_code=${committed.error_code || ''}` : 'NO configuration action committed line',
-      ui_rows: savedUi,
-      stored_sandboxes: storedSummary(),
-    }, {
-      'Save security settings reports the save': /Security settings (saved and )?applied/.test(saveText),
-      'the configuration was published': Boolean(published),
-      'the commit receipt says applied': committed?.outcome === 'applied',
-      'settings.json config.Security.sandboxes holds the exact row': hasStoredRow(),
-      'Admin lists the saved row': hasUiRow(savedUi),
-    });
-    await ctx.shot('explicit-save');
-  } else {
-    console.log('agent-container: Add without Save survived leaving Admin and returning; no explicit Save needed');
-  }
-
-  const settledUi = await uiRows();
-  stage('saved-row', { ui_rows: settledUi, stored_sandboxes: storedSummary() }, {
-    'settings.json config.Security.sandboxes holds the exact row': hasStoredRow(),
-    'Admin lists the saved row': hasUiRow(settledUi),
-  });
+  await ctx.shot('after-navigate-away-back');
 
   // Reload the same app profile (same data root and project) and require the saved row still there.
   await ctx.restartApp(undefined, { cwd: project });
+  ({ page } = ctx); // reacquire the page reloaded by the restart
   await openTools();
   const restartUi = await uiRows();
   stage('after-restart', { ui_rows: restartUi, stored_sandboxes: storedSummary() }, {
@@ -167,11 +181,17 @@ export async function agentContainer(ctx) {
   });
   await ctx.shot('after-restart');
 
-  // Full access: the agent's exec runs inside alpine with the host project at /workspace.
+  // Full access in Chat: the real agents tool approval card (getter, Deny os, Allow os, Allow
+  // restore container) must leave the Admin-saved container row in place for the proof below.
   await page.getByRole('tab', { name: 'Chat', exact: true }).click();
   await page.getByRole('button', { name: /^Permission tier:/ }).waitFor({ timeout: 30000 });
   await choose(page, /^Full/);
   await page.getByRole('button', { name: /^Permission tier: Full/ }).waitFor({ timeout: 30000 });
+  await sandboxApproval(ctx);
+  ({ page } = ctx);
+  await page.getByRole('button', { name: /^Permission tier: Full/ }).waitFor({ timeout: 30000 });
+
+  // Full access: the agent's exec runs inside alpine with the host project at /workspace.
   const proofPath = path.join(project, 'proof.txt');
   fs.rmSync(proofPath, { force: true });
   const command = [
@@ -193,6 +213,7 @@ export async function agentContainer(ctx) {
   const terminalSuccess = proofAnswer.includes('"status":"terminal"') && proofAnswer.includes('"exit_code":0') && proofAnswer.includes('"outcome":"succeeded"');
   stage('full-container-exec', {
     tool_result: proofAnswer,
+    tool_result_chars: `${proofAnswer.length} (the mock keeps at most 600)`,
     checks: `DOCKERENV=yes:${proofAnswer.includes('DOCKERENV=yes')} ALPINE=3.21:${/ALPINE=3\.21/.test(proofAnswer)} WORKSPACE=yes:${proofAnswer.includes('WORKSPACE=yes')} terminal_success:${terminalSuccess}`,
     container_launch: launch ? `runtime=${launch.runtime} image=${launch.image} agent=${launch.agent} network=${launch.network} workdir=${launch.workdir} container=${launch.container}` : 'NO sandbox.container.launch line',
     host_proof: proofText === null ? 'proof.txt absent on host' : proofText.trim(),
