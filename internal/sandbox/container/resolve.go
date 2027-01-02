@@ -1,9 +1,7 @@
 package container
 
 import (
-	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,23 +16,15 @@ import (
 // list of canonical absolute install locations for the host OS is tried with
 // exec.LookPath; there is no shell and no disk scan.
 func runtimePath(name string) (string, error) {
-	name = strings.ToLower(strings.TrimSpace(name))
 	if name != "docker" && name != "podman" {
-		err := fmt.Errorf("unsupported container runtime %q: only docker and podman are supported", name)
-		slog.Default().Debug("sandbox.container.resolve", "module", "sandbox.container",
-			"runtime", name, "cause", err.Error())
-		return "", err
+		return "", fmt.Errorf("unsupported container runtime %q: only docker and podman are supported", name)
 	}
 	if found, err := lookPathAbsolute(name); err == nil {
-		slog.Default().Debug("sandbox.container.resolve", "module", "sandbox.container",
-			"runtime", name, "path", found, "source", "path")
 		return found, nil
 	}
 	checked := canonicalRuntimePaths(name)
 	for _, candidate := range checked {
 		if found, ok := lookAbsolute(candidate); ok {
-			slog.Default().Debug("sandbox.container.resolve", "module", "sandbox.container",
-				"runtime", name, "path", found, "source", "standard-location")
 			return found, nil
 		}
 	}
@@ -42,12 +32,8 @@ func runtimePath(name string) (string, error) {
 	if name == "docker" {
 		hint = "install Docker Desktop or the docker CLI, or add its directory to PATH"
 	}
-	cause := fmt.Sprintf("%s not found: not on PATH (relative PATH entries are ignored) and not in %s; %s",
+	return "", fmt.Errorf("%s not found: not on PATH (relative PATH entries are ignored) and not in %s; %s",
 		name, strings.Join(checked, ", "), hint)
-	err := errors.New(cause)
-	slog.Default().Debug("sandbox.container.resolve", "module", "sandbox.container",
-		"runtime", name, "cause", cause)
-	return "", err
 }
 
 // lookPathAbsolute searches PATH and rejects anything that is not an absolute
